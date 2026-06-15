@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Force LF for scripts and markdown regardless of core.autocrlf
+*.sh text eol=lf
+*.md text eol=lf
