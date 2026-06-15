@@ -1,0 +1,10 @@
+# Agent model assignments
+# Edit the lines below to change models. Then run ./set-models.sh to redeploy.
+
+orchestrator=opencode/qwen3.6-plus-free
+spec-planner=opencode/deepseek-v4-flash-free
+planner=opencode/deepseek-v4-flash-free
+tasks-planner=opencode/deepseek-v4-flash-free
+coder=opencode/deepseek-v4-flash-free
+reviewer=opencode/deepseek-v4-flash-free
+debugger=opencode/qwen3.6-plus-free
