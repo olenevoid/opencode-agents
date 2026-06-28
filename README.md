@@ -1,91 +1,88 @@
-# Dark Factory for OpenCode
+# Loop for OpenCode
 
-A fully autonomous agent system for OpenCode that delegates work through specialized subagents. No manual intervention during the development loop.
+A single self-delegating agent for OpenCode that runs the development loop by spawning fresh-context instances of itself — implement, review, repeat.
+
+## The idea
+
+Instead of a roster of role-specific agents (coder, reviewer, planner, …), there is one generalist agent called `loop`. At the top level it orchestrates work; for each unit of work it spawns a fresh instance of itself to implement, another to review, and loops until the work is solid. Roles become the prompts it sends to each worker — not separate agent files.
 
 ## Quick Start
 
-1. **Clone the repo** to a standalone directory (e.g., `~/dark-factory/`):
+1. **Clone** the repo to a standalone directory:
    ```bash
-   git clone <repo-url> ~/dark-factory
-   cd ~/dark-factory
+   git clone <repo-url> ~/loop-agent
+   cd ~/loop-agent
    ```
 
-2. **Install** the agents and commands:
+2. **Install** the agent and commands:
    ```bash
    ./install.sh
    ```
-   This copies `models.example` to `models` (if not present), populates the available model list, and deploys everything to `~/.config/opencode/`.
+   This populates the available model list and deploys everything to `~/.config/opencode/`.
 
-3. **In any project**, run the `/start` command to scaffold the Dark Factory structure:
+3. **In any project**, optionally run `/start` to scaffold the `docs/` structure:
    ```
    /start
    ```
 
-4. **Talk to the agents**:
-   - Select the **Spec Planner** or **Planner** directly to create specs and plans.
-   - Switch to the **Orchestrator** to run the development loop.
+4. **Talk to `loop`**: select it (Tab) and ask for work. It spawns fresh-context instances of itself to implement and review.
 
-## Updating Models
+## How it works
 
-Edit the `models` file and run:
+`loop` is `mode: all` — usable both as a primary agent and as a subagent. It declares **no `task` permission rule**, which gives a hard-bounded two-level hierarchy automatically:
+
+- **As the primary agent** (you, via Tab): the `task` tool is enabled by default, so `loop` can spawn subagents.
+- **As a spawned subagent**: OpenCode auto-injects `task: deny` into every child session, so a worker cannot spawn further subagents.
+
+The orchestrator delegates; the workers just execute the one job they're handed and report back. Recursion is structurally bounded — no extra config needed.
+
+### The development loop
+
+For each unit of work:
+1. **Implement** — spawn a fresh instance of `loop` with a detailed prompt.
+2. **Review** — spawn another fresh instance to check the work (it may fix issues directly).
+3. **Loop** — fix and review again until solid, then move on.
+
+Each step runs in its own subagent so it starts from a clean context — the whole point of the loop.
+
+## Updating models
+
+`loop` inherits the global/session model by default (it has no `model` field). To pin a specific model, edit the `models` file and run:
 ```bash
 ./set-models.sh
 ```
 
-This preserves your assignments and updates the reference list of available `opencode-go` models.
+## Permissions
 
-## Architecture
+- Full read/write/edit/bash access in every mode.
+- `git push*` is denied — you push yourself.
+- No `task` rule → bounded two-level recursion (see above).
 
-### Agents
+## Optional docs structure
 
-| Agent | Mode | Role |
-|-------|------|------|
-| **Orchestrator** | Primary | Conductor. Delegates all work. Never writes code or runs bash. |
-| **Spec Planner** | All | Creates thorough specifications. Asks questions when user-invoked; executes when orchestrator-invoked. |
-| **Planner** | All | Creates phased project plans. Same behavior as Spec Planner. |
-| **Tasks Planner** | Subagent | Breaks one phase into a detailed task list (`docs/tasks/phase-XX.md`). |
-| **Coder** | Subagent | Implements one task at a time. Runs tests, commits, checks off tasks. |
-| **Reviewer** | Subagent | Strict read-only review. Reports findings by severity. |
-| **Debugger** | Primary | User-selected debugger with full access for hard problems. |
-
-### Workflow
-
-1. **Setup**: `/start` scaffolds `docs/`, `AGENTS.md`, `SPEC.md`, `PLAN.md`.
-2. **Spec/Plan**: User talks to Spec Planner or Planner directly to create specs and plans.
-3. **Development Loop**: Orchestrator runs the loop:
-   - Read next unchecked task → delegate to **Coder** → delegate to **Reviewer**.
-   - If Critical issues: back to Coder.
-   - If approved: next task.
-4. **Phase Review**: After phase complete, Orchestrator gets a full review from Reviewer, writes it to `docs/reviews/phase-XX.md`, and presents a TLDR to the user.
-
-### Project Docs Structure
+`/start` scaffolds a lightweight coordination structure. Use it for multi-step work; ignore it for ad-hoc tasks.
 
 ```
 docs/
-├── SPEC.md           # Feature specification
-├── PLAN.md           # Phased implementation plan
+├── SPEC.md            # Requirements / acceptance criteria
+├── PLAN.md            # Phased plan
 ├── tasks/
-│   ├── phase-01.md   # Detailed tasks for Phase 01
-│   └── phase-02.md   # Detailed tasks for Phase 02
+│   └── phase-01.md    # Task checklist per phase
 ├── reviews/
-│   └── phase-01.md   # Full review after Phase 01
+│   └── phase-01.md    # Review records
 └── sessions/
-    └── 2024-01-15.md # Session summary
+    └── 2024-01-15.md  # Session summaries
 ```
-
-### Permissions Philosophy
-
-- **Orchestrator**: Can only write to `docs/*`. No code edits, no bash.
-- **Coder**: Can edit code, run tests, commit. No push, no dangerous bash.
-- **Reviewer**: Read-only. No file edits, no writes.
-- **Debugger**: Full access. User-selected, supervised.
-- **No agent asks questions during the autonomous loop.**
 
 ## Files
 
-- `agents/` — Agent definitions with `{{MODEL}}` placeholder.
-- `commands/` — Custom commands (e.g., `/start`).
-- `models.example` — Tracked template for model assignments.
-- `models` — Gitignored, created by `install.sh`, updated by `set-models.sh`.
-- `install.sh` — Initial deployment script.
-- `set-models.sh` — Update models and redeploy agents.
+- `agents/` — agent definitions (`loop.md`).
+- `commands/` — custom commands (`/start`).
+- `models.example` — tracked template for model assignments.
+- `models` — gitignored, created by `install.sh`, updated by `set-models.sh`.
+- `install.sh` — initial deployment script.
+- `set-models.sh` — update models and redeploy agents.
+
+## Legacy
+
+The previous multi-agent "Dark Factory" (orchestrator + spec-planner/planner/tasks-planner + coder + reviewer + debugger) is preserved on the `dark-factory-roles` branch.
