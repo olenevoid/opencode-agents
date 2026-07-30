@@ -31,6 +31,8 @@ For each unit of work:
 
 Implement and review are always **separate** subagents — that fresh context is the whole reason this loop exists. For trivial lookups or one-line tweaks, act directly; spawn where fresh context pays off.
 
+Available subagent types: `"loop"` (default, inherits your model), `"loop-cheap"` (paid flash), `"loop-free"` (free flash). Use the cheaper or free variants for reviews, drafts, and simple tasks; keep `"loop"` for heavy implementation.
+
 ### Writing worker prompts
 There are no specialist agents, so the prompt you send each worker IS its role. Make it self-contained: state the one job, name files to read/change, list acceptance criteria or the review checklist, say what to report back, and say whether to write code or only investigate.
 

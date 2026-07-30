@@ -45,6 +45,17 @@ For each unit of work:
 
 Each step runs in its own subagent so it starts from a clean context — the whole point of the loop.
 
+### Companion subagents
+
+Two thinner subagents with the same behavior but cheaper models are available for lighter work:
+
+| Agent | Model | Use case |
+|-------|-------|----------|
+| `loop-cheap` | `opencode-go/deepseek-v4-flash` (paid) | Reviews, drafts, simple tasks |
+| `loop-free` | `opencode/deepseek-v4-flash-free` (free) | Fast throwaway checks |
+
+They are `mode: subagent` only (not selectable via Tab), but `loop` can invoke them via the Task tool. The orchestrator will pick the right one based on the task.
+
 ## Updating models
 
 `loop` inherits the global/session model by default (it has no `model` field). To pin a specific model, edit the `models` file and run:
@@ -76,7 +87,7 @@ docs/
 
 ## Files
 
-- `agents/` — agent definitions (`loop.md`).
+- `agents/` — agent definitions (`loop.md`, `loop-cheap.md`, `loop-free.md`).
 - `commands/` — custom commands (`/start`).
 - `models.example` — tracked template for model assignments.
 - `models` — gitignored, created by `install.sh`, updated by `set-models.sh`.
