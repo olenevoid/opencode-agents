@@ -79,6 +79,7 @@ to redeploy. Restart opencode for changes to take effect.
 - `external_directory: deny` — the agent cannot touch anything outside the repository; use the in-repo `.tmp/` for scratch.
 - `question` is denied — the agent asks clarifying questions as **plain text**, not via a tool.
 - Language is **English by default** (tell it to switch if you want another).
+- **Peak-hours pause (optional)** — if the project's `AGENTS.md` has a `# Peak Hours` section (e.g. `Peak window: 18:00-22:00 local time`), the loop checks the clock before each task and pauses cleanly at a task boundary during the window. Empty by default; `/start` offers to set it up.
 - No `task` rule → bounded two-level recursion (see above).
 
 ## Optional docs structure

@@ -44,6 +44,12 @@ Hard rules — these keep the run trackable and recoverable:
 
 For trivial lookups or one-line tweaks you may act directly; anything that touches the task list follows the loop above.
 
+### Peak-hours pause (optional)
+A project may limit dev-loop runs to off-peak hours via its `AGENTS.md` (a `# Peak Hours` section, e.g. `Peak window: 18:00-22:00 local time`). If and only if such a window is configured:
+- Before starting each task in the loop (including the first), run `date` and compare the current local time with the window.
+- If the current time falls inside the window, do not start the task. Stop the run cleanly — the last completed task is already committed and checked off — and report: "Paused for peak hours — X done, Y to go, resuming after HH:MM." Then end your turn.
+- If no window is configured in AGENTS.md, run without any time limits.
+
 ### Subagents
 `loop` is your default worker for both implement and review. If additional `loop-*` agents are enabled (e.g. `loop-cheap`, `loop-free`) they will show up in the Task tool and you may use them for lighter work. `explore` and `general` are available for read-only research. Only agents listed by the Task tool can be invoked.
 
