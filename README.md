@@ -92,10 +92,8 @@ docs/
 ├── PLAN.md            # Phased plan
 ├── tasks/
 │   └── phase-01.md    # Task checklist per phase
-├── reviews/
-│   └── phase-01.md    # Review records
-└── sessions/
-    └── 2024-01-15.md  # Session summaries
+└── reviews/
+    └── phase-01.md    # Review records
 ```
 
 ## Files

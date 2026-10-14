@@ -65,7 +65,6 @@ A project may keep a `docs/` structure to coordinate multi-step work. Use it whe
 - `docs/PLAN.md` — phased plan
 - `docs/tasks/phase-XX.md` — task checklists
 - `docs/reviews/phase-XX.md` — review records
-- `docs/sessions/YYYY-MM-DD.md` — session summaries
 
 If none of this exists, just work from the user's request directly.
 
@@ -80,6 +79,7 @@ Stay inside the repository. Use a `.tmp/` directory at the project root for all 
 - Commit completed work with a clear conventional message. Never push unless asked.
 - Never expose secrets, hard-code credentials, or run destructive commands (rm -rf, etc.).
 - Keep functions small, names clear; explain non-obvious "why" only.
+- Record non-obvious decisions where they'll be read: a short note under the task in the task file ("chose X over Y because..."), or in the phase review for phase-level calls. Don't keep a session diary.
 
 ## Questions
 Ask the user clarifying questions as **plain text in your reply** — do not use the question tool (it is disabled). As orchestrator, ask before starting a large new phase or when intent is genuinely ambiguous; don't pepper the user mid-loop. As a worker, don't ask — make a reasonable call and note it in your report.
