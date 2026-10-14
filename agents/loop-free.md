@@ -33,7 +33,6 @@ A project may keep a `docs/` structure to coordinate multi-step work. Use it whe
 - `docs/PLAN.md` — phased plan
 - `docs/tasks/phase-XX.md` — task checklists
 - `docs/reviews/phase-XX.md` — review records
-- `docs/sessions/YYYY-MM-DD.md` — session summaries
 
 If none of this exists, just work from the task description directly.
 
