@@ -15,17 +15,12 @@ if [ ! -f "$MODELS_FILE" ]; then
     exit 1
 fi
 
-# Extract agent assignments (everything before the separator)
-ASSIGNMENTS=$(sed -n '/^# ===/,$p' "$MODELS_FILE" | sed -n '1p')
-if [ -z "$ASSIGNMENTS" ]; then
-    # No separator found, use the whole file as assignments
-    ASSIGNMENTS=$(cat "$MODELS_FILE")
-    MODEL_LIST=""
-else
-    # Extract assignments (lines before the separator)
-    ASSIGNMENTS=$(sed -n '1,/^# ===/p' "$MODELS_FILE" | sed '$d')
-    MODEL_LIST=$(sed -n '/^# ===/,$p' "$MODELS_FILE")
-fi
+# Collect assignment lines from anywhere in the file (so an assignment placed
+# after the auto-generated section is still honored) and keep the leading
+# comment header for the rebuilt file.
+HEADER=$(awk '{ if ($0 !~ /^#/ && $0 !~ /^[[:space:]]*$/) exit; print }' "$MODELS_FILE")
+ASSIGNMENTS=$(grep -E '^[a-zA-Z][a-zA-Z0-9_-]+=' "$MODELS_FILE" || true)
+MODEL_LIST=$(sed -n '/^# ===/,$p' "$MODELS_FILE")
 
 # Parse available models from cache
 MODELS_JSON="${HOME}/.cache/opencode/models.json"
@@ -65,6 +60,8 @@ fi
 
 # Rebuild the models file
 {
+    echo "$HEADER"
+    echo ""
     echo "$ASSIGNMENTS"
     echo ""
     echo "# =============================================================================="
@@ -87,21 +84,31 @@ mkdir -p "$AGENTS_DIR" "$COMMANDS_DIR"
 # Clean old agents
 rm -f "${AGENTS_DIR}"/*.md
 
-# Deploy agents with model substitution
+# Deploy agents with model substitution.
+# An assignment line ("<agent>=<model>") enables the agent: the {{MODEL}}
+# placeholder is substituted and any "disable: true" flag is dropped. Without an
+# assignment the file is copied as-is, so agents that ship "disable: true"
+# (loop-cheap, loop-free) stay disabled until you assign them a model.
 for agent_file in "${SCRIPT_DIR}/agents"/*.md; do
     agent_name=$(basename "$agent_file" .md)
-    model=$(grep "^${agent_name}=" "$MODELS_FILE" | cut -d'=' -f2 | tr -d ' ')
+    model=$(grep "^${agent_name}=" "$MODELS_FILE" | cut -d'=' -f2- | tr -d ' ')
     
     if [ -n "$model" ]; then
-        sed "s|{{MODEL}}|${model}|g" "$agent_file" > "${AGENTS_DIR}/${agent_name}.md"
-        echo "  ${agent_name} → ${model}"
+        sed -e "s|{{MODEL}}|${model}|g" -e '/^disable:[[:space:]]*true[[:space:]]*$/d' \
+            "$agent_file" > "${AGENTS_DIR}/${agent_name}.md"
+        echo "  ${agent_name} → ${model} (enabled)"
     else
         cp "$agent_file" "${AGENTS_DIR}/${agent_name}.md"
-        echo "  ${agent_name} → (no model assigned, copied as-is)"
+        if grep -q '^disable:[[:space:]]*true' "$agent_file"; then
+            echo "  ${agent_name} → disabled (assign a model in 'models' to enable)"
+        else
+            echo "  ${agent_name} → (no model assigned, copied as-is)"
+        fi
     fi
 done
 
-# Deploy commands
+# Clean and deploy commands (the repo is the source of truth for commands)
+rm -f "${COMMANDS_DIR}"/*.md
 cp "${SCRIPT_DIR}/commands"/*.md "${COMMANDS_DIR}/"
 echo "  commands deployed"
 

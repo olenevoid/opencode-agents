@@ -12,7 +12,8 @@ Create the optional coordination structure in the current directory (skip any st
    - `# Project Info` — Tech stack, Build command, Test command, Lint command.
    - `# Workflow` — describes the optional docs structure (SPEC.md, PLAN.md, tasks/, reviews/, sessions/).
    - `# Standards` — placeholder for project-specific conventions.
-5. Ask the user to fill in the project-specific details (tech stack, commands, standards).
+5. Create a `.tmp/` directory at the project root for scratch files. Ensure `.gitignore` exists and contains a `.tmp/` entry (create `.gitignore` if missing; append the entry if absent).
+6. Ask the user to fill in the project-specific details (tech stack, commands, standards).
 
 Do not overwrite existing files.
 

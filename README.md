@@ -4,7 +4,7 @@ A single self-delegating agent for OpenCode that runs the development loop by sp
 
 ## The idea
 
-Instead of a roster of role-specific agents (coder, reviewer, planner, …), there is one generalist agent called `loop`. At the top level it orchestrates work; for each unit of work it spawns a fresh instance of itself to implement, another to review, and loops until the work is solid. Roles become the prompts it sends to each worker — not separate agent files.
+Instead of a roster of role-specific agents (coder, reviewer, planner, …), there is one generalist agent called `loop`. At the top level it orchestrates work; for each task it spawns a fresh instance of itself to implement, another to review, and loops until the task is solid. Roles become the prompts it sends to each worker — not separate agent files.
 
 ## Quick Start
 
@@ -14,18 +14,18 @@ Instead of a roster of role-specific agents (coder, reviewer, planner, …), the
    cd ~/loop-agent
    ```
 
-2. **Install** the agent and commands:
+2. **Install** the agents and commands:
    ```bash
    ./install.sh
    ```
    This populates the available model list and deploys everything to `~/.config/opencode/`.
 
-3. **In any project**, optionally run `/start` to scaffold the `docs/` structure:
+3. **In any project**, optionally run `/start` to scaffold the `docs/` structure and a `.tmp/` scratch dir:
    ```
    /start
    ```
 
-4. **Talk to `loop`**: select it (Tab) and ask for work. It spawns fresh-context instances of itself to implement and review.
+4. **Talk to `loop`**: select it (Tab) and ask for work. Say "implement the next phase" and it runs the per-task loop.
 
 ## How it works
 
@@ -38,40 +38,52 @@ The orchestrator delegates; the workers just execute the one job they're handed 
 
 ### The development loop
 
-For each unit of work:
-1. **Implement** — spawn a fresh instance of `loop` with a detailed prompt.
-2. **Review** — spawn another fresh instance to check the work (it may fix issues directly).
-3. **Loop** — fix and review again until solid, then move on.
+The loop is **one task at a time, one fresh subagent per step**:
 
-Each step runs in its own subagent so it starts from a clean context — the whole point of the loop.
+1. **Implement** — spawn a fresh instance of `loop` with a detailed prompt for exactly one task.
+2. **Review** — spawn another fresh instance to check that task's change (it may fix issues directly).
+3. **Fix / repeat** — fix and review again until the task is solid.
+4. **Check off** the task and commit, then move to the next one.
 
-### Companion subagents
+Each step runs in its own subagent so it starts from a clean context — the whole point of the loop. A run covers all remaining unchecked tasks in the current task file.
 
-Two thinner subagents with the same behavior but cheaper models are available for lighter work:
+### Companion subagents (optional)
 
-| Agent | Model | Use case |
-|-------|-------|----------|
-| `loop-cheap` | `opencode-go/deepseek-v4-flash` (paid) | Reviews, drafts, simple tasks |
-| `loop-free` | `opencode/deepseek-v4-flash-free` (free) | Fast throwaway checks |
+Two thinner subagents with the same behavior but cheaper models ship **disabled by default**:
 
-They are `mode: subagent` only (not selectable via Tab), but `loop` can invoke them via the Task tool. The orchestrator will pick the right one based on the task.
+| Agent | Model |
+|-------|-------|
+| `loop-cheap` | `opencode-go/deepseek-v4-flash` (paid) |
+| `loop-free` | `opencode/deepseek-v4-flash-free` (free) |
+
+To enable one, uncomment its line in `models`, run `./set-models.sh`, then **restart opencode** (agents load at startup):
+
+```
+loop-cheap=opencode-go/deepseek-v4-flash
+```
+
+When disabled, the agent is removed from the Task tool, so `loop` can't invoke it. The built-in `explore` and `general` agents stay available for read-only research.
 
 ## Updating models
 
-`loop` inherits the global/session model by default (it has no `model` field). To pin a specific model, edit the `models` file and run:
+`loop` always inherits the global/session model. The `models` file maps agent names to models; run:
 ```bash
 ./set-models.sh
 ```
+to redeploy. Restart opencode for changes to take effect.
 
-## Permissions
+## Permissions & behavior
 
 - Full read/write/edit/bash access in every mode.
 - `git push*` is denied — you push yourself.
+- `external_directory: deny` — the agent cannot touch anything outside the repository; use the in-repo `.tmp/` for scratch.
+- `question` is denied — the agent asks clarifying questions as **plain text**, not via a tool.
+- Language is **English by default** (tell it to switch if you want another).
 - No `task` rule → bounded two-level recursion (see above).
 
 ## Optional docs structure
 
-`/start` scaffolds a lightweight coordination structure. Use it for multi-step work; ignore it for ad-hoc tasks.
+`/start` scaffolds a lightweight coordination structure plus a gitignored `.tmp/`. Use it for multi-step work; ignore it for ad-hoc tasks.
 
 ```
 docs/
@@ -87,12 +99,12 @@ docs/
 
 ## Files
 
-- `agents/` — agent definitions (`loop.md`, `loop-cheap.md`, `loop-free.md`).
+- `agents/` — agent definitions (`loop.md`; `loop-cheap.md`, `loop-free.md` disabled by default).
 - `commands/` — custom commands (`/start`).
 - `models.example` — tracked template for model assignments.
 - `models` — gitignored, created by `install.sh`, updated by `set-models.sh`.
 - `install.sh` — initial deployment script.
-- `set-models.sh` — update models and redeploy agents.
+- `set-models.sh` — update models and redeploy agents/commands.
 
 ## Legacy
 

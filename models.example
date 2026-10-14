@@ -1,7 +1,7 @@
 # Agent model assignments
-# `loop` inherits the global/session model by default (no model field in the agent).
-# `loop-cheap` and `loop-free` have hardcoded models.
-# To override any of these, uncomment and edit the line, then run ./set-models.sh:
-# loop=opencode/deepseek-v4-flash-free
+# `loop` always inherits the global/session model (no model field).
+#
+# `loop-cheap` and `loop-free` are DISABLED by default. To enable one, uncomment
+# its line below and run ./set-models.sh, then restart opencode:
 # loop-cheap=opencode-go/deepseek-v4-flash
 # loop-free=opencode/deepseek-v4-flash-free
