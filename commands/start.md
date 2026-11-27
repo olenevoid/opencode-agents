@@ -1,6 +1,6 @@
 ---
-description: Initialize a project for loop
-agent: loop
+description: Initialize a project for mind
+agent: mind
 ---
 
 Create the optional coordination structure in the current directory (skip any step that doesn't apply):
@@ -26,5 +26,5 @@ Create the optional coordination structure in the current directory (skip any st
 Do not overwrite existing files.
 
 After scaffolding, explain the next steps:
-- This `docs/` structure is optional — `loop` works fine without it for ad-hoc tasks.
-- Talk to `loop` directly to spec, plan, or build. It runs the implement → review loop by spawning fresh-context instances of itself.
+- This `docs/` structure is optional — `mind` works fine without it for ad-hoc tasks.
+- Talk to `mind` directly to spec, plan, or build. It orchestrates `hands` through the per-task implement → review-and-fix loop and runs phase reviews itself.

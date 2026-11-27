@@ -1,110 +1,100 @@
-# Loop for OpenCode
+# Mind & Hands for OpenCode
 
-A single self-delegating agent for OpenCode that runs the development loop by spawning fresh-context instances of itself — implement, review, repeat.
+A two-agent setup for OpenCode: `mind` (the planning and review brain) orchestrates `hands` (the hands-on worker) through an implement → review-and-fix loop — one task at a time, fresh context every step.
 
 ## The idea
 
-Instead of a roster of role-specific agents (coder, reviewer, planner, …), there is one generalist agent called `loop`. At the top level it orchestrates work; for each task it spawns a fresh instance of itself to implement, another to review, and loops until the task is solid. Roles become the prompts it sends to each worker — not separate agent files.
+- **`mind`** — plans, architects, makes decisions, breaks work into tasks, and runs phase reviews. It never edits source code; its only writes are `docs/*`. It uses whatever model you select in opencode.
+- **`hands`** — a subagent that does all the code work: implements one task, or reviews-and-fixes one change, runs the tests, and commits reviewed work. Fresh context per job, with its own (typically faster/cheaper) model.
 
 ## Quick Start
 
 1. **Clone** the repo to a standalone directory:
    ```bash
-   git clone <repo-url> ~/loop-agent
-   cd ~/loop-agent
+   git clone <repo-url> ~/mind-hands
+   cd ~/mind-hands
    ```
 
-2. **Install** the agents and commands:
+2. **Install**:
    ```bash
    ./install.sh
    ```
-   This populates the available model list and deploys everything to `~/.config/opencode/`.
+   Deploys agents and commands to `~/.config/opencode/`.
 
-3. **In any project**, optionally run `/start` to scaffold the `docs/` structure and a `.tmp/` scratch dir:
-   ```
-   /start
-   ```
+3. **In any project**, optionally run `/start` to scaffold the `docs/` structure and a `.tmp/` scratch dir.
 
-4. **Talk to `loop`**: select it (Tab) and ask for work. Say "implement the next phase" and it runs the per-task loop.
+4. **Talk to `mind`** (select it with Tab): "implement the next phase".
 
 ## How it works
 
-`loop` is `mode: all` — usable both as a primary agent and as a subagent. It declares **no `task` permission rule**, which gives a hard-bounded two-level hierarchy automatically:
+### Division of labor
 
-- **As the primary agent** (you, via Tab): the `task` tool is enabled by default, so `loop` can spawn subagents.
-- **As a spawned subagent**: OpenCode auto-injects `task: deny` into every child session, so a worker cannot spawn further subagents.
-
-The orchestrator delegates; the workers just execute the one job they're handed and report back. Recursion is structurally bounded — no extra config needed.
+| | `mind` | `hands` |
+|---|---|---|
+| Mode | all (primary + invokable) | subagent only |
+| Jobs | plan, architecture, decisions, orchestration, phase review | implement + review-and-fix per task |
+| Writes | `docs/*` only | full codebase |
+| Model | your selected opencode model | assigned via the model CLI |
 
 ### The development loop
 
-The loop is **one task at a time, one fresh subagent per step**:
+Per task, run by `mind`:
+1. **Implement** — spawn `hands` with exactly one task (no commit).
+2. **Review-and-fix** — spawn a fresh `hands` to review that change, fix real problems directly, run the tests, and **commit** the task's work when solid.
+3. **Fix / repeat** — more fix passes if the review finds real problems.
+4. **Check off** — `mind` marks the task done in the task file and moves on.
 
-1. **Implement** — spawn a fresh instance of `loop` with a detailed prompt for exactly one task.
-2. **Review** — spawn another fresh instance to check that task's change (it may fix issues directly).
-3. **Fix / repeat** — fix and review again until the task is solid.
-4. **Check off** the task and commit, then move to the next one.
+Hard rules: one task per subagent, implement and review always separate, commits only at the review step. The task file is the ledger — every finished task is committed and checked off, so any run is resumable.
 
-Each step runs in its own subagent so it starts from a clean context — the whole point of the loop. A run covers all remaining unchecked tasks in the current task file.
+### Phase review
 
-### Companion subagents (optional)
+After all tasks in a phase are done, `mind` spawns a **fresh `mind`** (clean, uncontaminated context) to review the phase: it reads the diffs, runs the tests, judges spec compliance, correctness, quality, and safety — and **never fixes anything**. Its output is a new task file, `docs/tasks/phase-XX-fixes.md`, with fix tasks that then go through the normal per-task loop with `hands`. A clean phase produces "no fixes needed" and no file.
 
-Two thinner subagents with the same behavior but cheaper models ship **disabled by default**:
+### Recursion
 
-| Agent | Model |
-|-------|-------|
-| `loop-cheap` | `opencode-go/deepseek-v4-flash` (paid) |
-| `loop-free` | `opencode/deepseek-v4-flash-free` (free) |
+`hands` cannot spawn subagents (denied, plus opencode's `subagent_depth` default of 1). A spawned `mind` (phase reviewer) can't either. Hierarchy stays strictly two levels.
 
-To enable one, uncomment its line in `models`, run `./set-models.sh`, then **restart opencode** (agents load at startup):
+## Model CLI
 
-```
-loop-cheap=opencode-go/deepseek-v4-flash
-```
-
-When disabled, the agent is removed from the Task tool, so `loop` can't invoke it. The built-in `explore` and `general` agents stay available for read-only research.
-
-## Updating models
-
-`loop` always inherits the global/session model. The `models` file maps agent names to models; run:
 ```bash
-./set-models.sh
+./set-models.sh               # interactive picker
+./set-models.sh hands flash   # substring search → applied if unique
+./set-models.sh list          # assignments + available models
 ```
-to redeploy. Restart opencode for changes to take effect.
+
+- Searches case-insensitively across **opencode-go**, **opencode free-tier**, and **z.ai** models (`zai`, `zai-coding-plan`).
+- 1 match → applied; N matches → numbered menu; 0 matches → suggestions.
+- `mind` always uses the model selected in opencode, so `./set-models.sh mind ...` is a no-op.
+- Restart opencode after any change.
 
 ## Permissions & behavior
 
-- Full read/write/edit/bash access in every mode.
-- `git push*` is denied — you push yourself.
-- `external_directory: deny` — the agent cannot touch anything outside the repository; use the in-repo `.tmp/` for scratch.
-- `question` is denied — the agent asks clarifying questions as **plain text**, not via a tool.
-- Language is **English by default** (tell it to switch if you want another).
-- **Peak-hours pause (optional)** — if the project's `AGENTS.md` has a `# Peak Hours` section (e.g. `Peak window: 18:00-22:00 local time`), the loop checks the clock before each task and pauses cleanly at a task boundary during the window. Empty by default; `/start` offers to set it up.
-- No `task` rule → bounded two-level recursion (see above).
+- **mind**: read/glob/grep; writes only under `docs/*`; bash limited to read-only git, test commands, and `date`; may spawn `hands`, fresh `mind`, `explore`, `general`.
+- **hands**: full read/write/edit/bash with `git push*` denied; no task tool; no questions.
+- Both: `external_directory: deny` (scratch files go to the in-repo `.tmp/`), `question` denied (clarifying questions are plain text), English by default, optional peak-hours pause via the project's `AGENTS.md` (`# Peak Hours` section; empty by default, `/start` offers to set it up).
 
 ## Optional docs structure
 
-`/start` scaffolds a lightweight coordination structure plus a gitignored `.tmp/`. Use it for multi-step work; ignore it for ad-hoc tasks.
-
 ```
 docs/
-├── SPEC.md            # Requirements / acceptance criteria
-├── PLAN.md            # Phased plan
+├── SPEC.md                    # Requirements / acceptance criteria
+├── PLAN.md                    # Phased plan
 ├── tasks/
-│   └── phase-01.md    # Task checklist per phase
+│   ├── phase-01.md            # Task checklist per phase
+│   └── phase-01-fixes.md      # Fix tasks produced by a phase review
 └── reviews/
-    └── phase-01.md    # Review records
+    └── phase-01.md            # Review records
 ```
 
 ## Files
 
-- `agents/` — agent definitions (`loop.md`; `loop-cheap.md`, `loop-free.md` disabled by default).
-- `commands/` — custom commands (`/start`).
+- `agents/mind.md`, `agents/hands.md` — agent definitions.
+- `commands/start.md` — `/start` scaffolding command.
 - `models.example` — tracked template for model assignments.
 - `models` — gitignored, created by `install.sh`, updated by `set-models.sh`.
-- `install.sh` — initial deployment script.
-- `set-models.sh` — update models and redeploy agents/commands.
+- `install.sh` — initial deployment.
+- `set-models.sh` — model picker / CLI + deployer.
 
 ## Legacy
 
-The previous multi-agent "Dark Factory" (orchestrator + spec-planner/planner/tasks-planner + coder + reviewer + debugger) is preserved on the `dark-factory-roles` branch.
+The previous single-agent (`loop`) and multi-agent ("Dark Factory") setups are preserved on the `dark-factory-roles` branch.

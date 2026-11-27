@@ -1,7 +1,5 @@
-# Agent model assignments
-# `loop` always inherits the global/session model (no model field).
-#
-# `loop-cheap` and `loop-free` are DISABLED by default. To enable one, uncomment
-# its line below and run ./set-models.sh, then restart opencode:
-# loop-cheap=opencode-go/deepseek-v4-flash
-# loop-free=opencode/deepseek-v4-flash-free
+# Model assignments
+# `mind` always uses the model selected in opencode — nothing to assign here.
+# `hands` requires a model. Set it with: ./set-models.sh hands <search>
+#   e.g. ./set-models.sh hands v4.1-flash
+hands=opencode-go/deepseek-v4.1-flash
