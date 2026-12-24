@@ -7,7 +7,7 @@ Check every agent file by rendering it into the scratch project and running `ope
 - [x] 3.1 Add the `vision` agent
 - [x] 3.2 Add the `doubt` agent
 - [x] 3.3 Rename `hands` to `craft` and rewrite it
-- [ ] 3.4 Rewrite `mind`
+- [x] 3.4 Rewrite `mind`
 - [ ] 3.5 Rework `/start` and the AGENTS.md template
 - [ ] 3.6 Add the PATH launcher to `install.sh`
 
