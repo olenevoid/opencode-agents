@@ -314,12 +314,12 @@ $ cd .tmp/spike && opencode debug config
 
 ## Consequences for the plan
 
-- **Counts in SPEC D2/D3 are stale for this machine.** Live `/api/model` has 46 models over 3 enabled providers with 15 distinct variant-id sets (SPEC says 27 models / 13 sets); the cached catalog has 9139 models over 236 providers (SPEC says 114 entries). Update those numbers.
-- **D3 wording "only providers with credentials" is not exact:** the live list also includes the enabled public `opencode` provider (no credentials); it is the enabled providers, not strictly credentialed ones.
+- **Counts in SPEC D2/D3 match this machine:** live `/api/model` has 46 models over 3 enabled providers with 15 distinct variant-id sets and nine models without variants; the cached catalog has 9,139 models over 236 providers; the old script's hand-filtered list had 114 entries.
+- **The live list is the enabled providers:** it also includes the enabled public `opencode` provider (no credentials).
 - **No JSON/refresh on `opencode models`:** the tool must use `opencode api GET /api/model` (variants, capabilities); it can read image capability live from `capabilities.input` (36/46 models) without the cache; cache fields are `modalities.input` and `attachment`.
-- **`question` still exists in V2** (tool listed by a live agent, plus permission action `question`). Task 1.2's condition for dropping `question: deny` is not met — keep it.
+- **`question` still exists in V2** (tool listed by a live agent, plus permission action `question`), so SPEC section 3 keeps `question: deny` for all agents.
 - **Reload is required for the background service:** new `opencode run` sessions do not see edited/new agent files until `opencode reload`; `--standalone` reads fresh. Deploy output/README must tell the user to run `opencode reload` (not `service restart`, and not that a long-running server picks changes up automatically). This replaces the old "restart opencode after any change" claim with a reload step.
-- **Default subagent depth is 1** and the key is `experimental.subagent_depth` (unset here). A spawned subagent cannot spawn another (error says `Subagent depth limit reached (1)`). This contradicts SPEC D5's premise that "on V2 defaults a spawned `mind` could spawn `hands`"; a spawned `mind` cannot spawn anything by default. The SPEC note calling "`subagent_depth` default of 1" a false claim is misleading: the default limit 1 is real, but the key is `experimental.subagent_depth`.
+- **Default subagent depth is 1** and the key is `experimental.subagent_depth` (unset here). A spawned subagent cannot spawn another (error says `Subagent depth limit reached (1)`). SPEC D5 treats this as a role decision, not a recursion fix.
 - **Per-repo disable confirmed:** `agents.hands.disabled: true` in project config removes globally deployed `hands`; a project `agents.mind.permissions` rule denying `subagent` on `hands` works (last match wins; agent rules append after global/agent defaults).
 - **Default-deny is safe but affects Code Mode:** `* * deny` first with allows for `read`, `glob`, `grep`, `skill` works; it also denies `execute`, removing Code Mode and exposing allowed tools directly. Add `execute` allow if Code Mode is desired.
 - **`docs/*` matches nested paths** (`docs/tasks/x.md`), so `docs/**` is redundant; either form works.
