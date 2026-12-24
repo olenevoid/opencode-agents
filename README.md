@@ -142,7 +142,7 @@ On OpenCode v2.2.0 the background service keeps old agent files until `opencode 
 
 ## Disabling
 
-- **Everywhere:** `./agents.py disable <agent>`, or turn it off in the UI. A disabled agent is not deployed; `enable` turns it back on.
+- **Everywhere:** `./agents.py disable <agent>` and `enable <agent>` only save; run `./agents.py deploy` to apply the change. A change in the UI deploys by itself. A disabled agent is not deployed. Turning `mind` off takes `/start` with it, because a command deploys only while its agent is deployed; run `build` or `plan` instead.
 - **In one repo, soft:** add the name to the `Disabled:` line under `# Subagents` in that repo's `AGENTS.md`. `mind` never spawns an agent on that line; if the one it needs is missing, it does without and says so. The UI's "disable in one repo" asks for the path and writes the line:
 
   ```markdown
