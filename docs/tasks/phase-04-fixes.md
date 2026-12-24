@@ -19,7 +19,7 @@ From the review in `docs/reviews/phase-04.md`. One task per `craft` spawn, imple
   - `README.md:53`: "applies in every project through `/start`" reads badly; "in every project set up with `/start`".
   - `agents.example:4`: "warns about a value it cannot validate" is not exact. With no catalog at all, nothing is checked (`agents.py:319-320`). Reword: the tool checks the values against the model catalog when it has one.
   - `README.md:186` and `README.ru.md:186`: the legacy branch `dark-factory-roles` holds only the old multi-agent ("Dark Factory") setup, at commit `d41991c`. The earlier single-agent `loop` setup is not on it; it survives only in the history of `main`. Say only what is true.
-- [ ] **F7. Russian wording.** `README.ru.md` only. Expected:
+- [x] **F7. Russian wording.** `README.ru.md` only. Expected:
   - `:37`, `:49`, `:53`: the heading says "условие старта", the body says "разрешение". Use one term for the gate.
   - `:121`: "модель с изображениями" becomes "модель с поддержкой изображений".
   - `:122`: "живой каталог" becomes "актуальный каталог".
