@@ -214,6 +214,7 @@ In `mind`, and as one sentence in every `AGENTS.md` that `/start` writes:
 > - Normal flow: discuss, write task files, wait, explicit go, run the loop.
 > - A small fix or small feature may skip the task file, never the go: say what you would change, ask, and stop.
 > - Not sure it was a go? It wasn't.
+> - A "yes" or "go ahead" in reply to a change you just proposed is a go, for that change only.
 > - This binds every subagent that can change files (`craft`, `general`), not only the loop.
 
 ### `mind`, in this order
