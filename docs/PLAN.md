@@ -38,6 +38,7 @@ The final set is `mind`, `craft`, `vision`, `doubt`. The worker is still named `
 
 - **The `.env` prompt.** Today's agents read `.env` files without asking, because their own `read * allow` rule overrides opencode's built-in "ask" (`docs/v2-facts.md` item 12). V1 behaved the same, so phase 3 keeps this behavior until the user decides. The options, each two rules per agent: restore the prompt (`ask`), forbid the reads (`deny`), or keep it as it is. Mind recommends `ask`, which is what opencode's built-in agents do.
 - **License.** The repo will be public and has no license file. Waiting for the user's choice.
+- **Git through the shell can write.** `mind` and `doubt` allow `git diff *`, `git log *` and `git show *` as "read-only git". Those patterns also admit git's `--output=<file>` option, so a shell write is possible through them (`agents/doubt.md`, found in the review of task 3.2). No pattern can separate the two. Options: accept it, or allow only the bare commands without arguments and have reviewers ask for diffs another way. Mind recommends accepting it and saying so in the README.
 
 ## After the last task
 

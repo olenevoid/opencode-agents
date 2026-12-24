@@ -5,7 +5,7 @@ Read first: `docs/SPEC.md` (sections 3, 5 and 6, decisions D4 to D10 and D15), `
 Check every agent file by rendering it into the scratch project and running `opencode --standalone debug agents` from inside it. Nothing in this phase writes to the live `~/.config/opencode/`. The scratch `mind` merges with the globally deployed one: read only the appended block of its rules (`docs/v2-facts.md` item 12). `craft`, `vision` and `doubt` are not deployed globally, so their scratch copies are clean.
 
 - [x] 3.1 Add the `vision` agent
-- [ ] 3.2 Add the `doubt` agent
+- [x] 3.2 Add the `doubt` agent
 - [ ] 3.3 Rename `hands` to `craft` and rewrite it
 - [ ] 3.4 Rewrite `mind`
 - [ ] 3.5 Rework `/start` and the AGENTS.md template
