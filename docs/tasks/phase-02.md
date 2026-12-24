@@ -8,7 +8,7 @@ All tests run against temporary directories and a recorded catalog sample. Nothi
 
 - [x] 2.1 `agents.py`: config file and model catalog
 - [x] 2.2 `agents.py`: assign, enable, disable from the command line
-- [ ] 2.3 `agents.py deploy`: ownership rules, installer, retire `set-models.sh`
+- [x] 2.3 `agents.py deploy`: ownership rules, installer, retire `set-models.sh`
 - [ ] 2.4 Interactive UI
 
 ## 2.1 Config file and model catalog
