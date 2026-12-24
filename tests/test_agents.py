@@ -1230,5 +1230,277 @@ class DeployTests(unittest.TestCase):
         self.assertEqual((second.command, second.config_dir), ("deploy", "/y"))
 
 
+class InteractiveHelperTests(unittest.TestCase):
+    def make_catalog(self):
+        def entry(provider, model_id, variants=(), image=True):
+            item = {
+                "providerID": provider,
+                "id": model_id,
+                "variants": [{"id": variant} for variant in variants],
+            }
+            if image is not None:
+                item["capabilities"] = {
+                    "input": ["text", "image"] if image else ["text"]
+                }
+            return item
+
+        return agents.parse_catalog(
+            {
+                "data": [
+                    entry("a", "m-image", ["low"], True),
+                    entry("a", "m-noimage", ["high"], False),
+                    entry("a", "m-unknown", [], None),
+                    entry("b", "b-image", ["low", "high"], True),
+                    entry("b", "b-noimage", [], False),
+                ]
+            }
+        )
+
+    def test_main_screen_rows_and_refresh_summary(self):
+        catalog = agents.parse_catalog(fixture_payload())
+        catalog.fetched_at = 1000.0
+        hands = agents.Agent(name="hands", assignable=True, needs_image=False)
+        mind = agents.Agent(name="mind", assignable=False, needs_image=False)
+        config = agents.Config(
+            assignments={"hands": "opencode-go/deepseek-v4.1-flash#low", "mind": ""}
+        )
+        lines = agents.render_main_screen([hands, mind], config, catalog, now=1120.0)
+        text = "\n".join(lines)
+        self.assertEqual(lines[0], "Mind & Craft — agent settings")
+        self.assertIn("1) hands", text)
+        self.assertIn("2) mind", text)
+        self.assertIn("opencode-go/deepseek-v4.1-flash", text)
+        self.assertIn("effort: low", text)
+        self.assertIn("uses the model picked in opencode", text)
+        self.assertIn(
+            "r) refresh models   46 models · 3 providers · fetched 2 min ago", text
+        )
+        self.assertIn("q) quit", text)
+
+        self.assertEqual(
+            agents.format_catalog_summary(None), "models unavailable"
+        )
+
+    def test_agent_screen_shows_model_and_effort_and_hides_pickers_when_not_assignable(self):
+        hands = agents.Agent(name="hands", assignable=True, needs_image=False)
+        config = agents.Config(assignments={"hands": "p/model#high"})
+        assignable_lines = agents.render_agent_screen(hands, config)
+        self.assertEqual(assignable_lines[0], "hands — on")
+        self.assertIn("  model    p/model", assignable_lines)
+        self.assertIn("  effort   high", assignable_lines)
+        self.assertIn("  1) change model", assignable_lines)
+        self.assertIn("  2) change effort", assignable_lines)
+        self.assertIn("  3) back", assignable_lines)
+        self.assertIn("  4) turn off everywhere", assignable_lines)
+        self.assertIn("  5) disable in one repo", assignable_lines)
+
+        vision = agents.Agent(name="vision", assignable=True, needs_image=True)
+        empty_lines = agents.render_agent_screen(vision, agents.Config())
+        self.assertIn("  model    (none)", empty_lines)
+        self.assertIn("  effort   –", empty_lines)
+
+        mind = agents.Agent(name="mind", assignable=False, needs_image=False)
+        off_config = agents.Config(disabled=["mind"])
+        mind_lines = agents.render_agent_screen(mind, off_config)
+        self.assertEqual(mind_lines[0], "mind — off")
+        self.assertIn("  model    uses the model picked in opencode", mind_lines)
+        self.assertIn("  effort   –", mind_lines)
+        self.assertNotIn("  1) change model", mind_lines)
+        self.assertNotIn("  2) change effort", mind_lines)
+        self.assertIn("  4) turn on everywhere", mind_lines)
+        self.assertIn("  5) disable in one repo", mind_lines)
+
+    def test_filter_models_and_more_than_30_rule(self):
+        catalog = agents.parse_catalog(fixture_payload())
+        self.assertEqual(len(agents.filter_models(catalog, "")), 46)
+        self.assertEqual(
+            len(agents.filter_models(catalog, "deepseek-v4.1-flash")), 3
+        )
+        self.assertEqual(agents.filter_models(catalog, "no-such-model"), [])
+        self.assertEqual(agents.MAX_MODEL_CHOICES, 30)
+        model = catalog.providers["opencode-go"][0]
+        self.assertFalse(agents.too_many_models([model] * 30))
+        self.assertTrue(agents.too_many_models([model] * 31))
+
+    def test_model_picker_order_for_needs_image_and_marks(self):
+        catalog = self.make_catalog()
+        models = agents.filter_models(catalog, "")
+        self.assertEqual(
+            [m.id for m in models],
+            ["m-image", "m-noimage", "m-unknown", "b-image", "b-noimage"],
+        )
+        self.assertEqual(
+            [m.id for m in agents.order_model_choices(models, False)],
+            ["m-image", "m-noimage", "m-unknown", "b-image", "b-noimage"],
+        )
+        ordered = agents.order_model_choices(models, True)
+        self.assertEqual(
+            [m.id for m in ordered],
+            ["m-image", "b-image", "m-unknown", "m-noimage", "b-noimage"],
+        )
+        self.assertTrue(all(m.image is True for m in ordered[:2]))
+
+        lines = agents.build_model_choices(ordered, "a/m-image#low")
+        text = "\n".join(lines)
+        self.assertEqual(lines[0], "a")
+        self.assertIn("  1) m-image  [image]  [current]", lines)
+        self.assertIn("  2) b-image  [image]", lines)
+        self.assertIn("  3) m-unknown  [image?]", lines)
+        self.assertIn("  4) m-noimage", lines)
+        self.assertIn("b", lines)
+        self.assertIn("  5) b-noimage", lines)
+
+    def test_effort_options_are_provider_default_then_variants(self):
+        model = agents.Model(
+            provider="p", id="m", variants=["low", "high", "max"], image=True
+        )
+        options = agents.effort_options(model)
+        self.assertEqual(options, ["", "low", "high", "max"])
+        self.assertEqual(agents.effort_options(None), [""])
+        self.assertEqual(
+            agents.effort_options(
+                agents.Model(provider="p", id="m", variants=[], image=None)
+            ),
+            [""],
+        )
+        lines = agents.effort_option_lines(options, "high")
+        self.assertEqual(
+            lines,
+            [
+                "  1) provider default",
+                "  2) low",
+                "  3) high  [current]",
+                "  4) max",
+            ],
+        )
+
+    def test_soft_and_hard_snippets(self):
+        self.assertEqual(
+            agents.soft_snippet("vision"),
+            "# Subagents\n\nDisabled: vision",
+        )
+        self.assertEqual(
+            agents.hard_snippet("vision"),
+            '{ "agents": { "vision": { "disabled": true } } }',
+        )
+
+    def test_agents_md_new_file(self):
+        self.assertEqual(
+            agents.add_disabled_to_agents_md("", "vision"),
+            "# Subagents\n\nDisabled: vision\n",
+        )
+        self.assertEqual(
+            agents.add_disabled_to_agents_md(None, "vision"),
+            "# Subagents\n\nDisabled: vision\n",
+        )
+
+    def test_agents_md_existing_file_without_section(self):
+        text = "# Workflow\n\nSome rules.\n"
+        updated = agents.add_disabled_to_agents_md(text, "vision")
+        self.assertEqual(
+            updated,
+            "# Workflow\n\nSome rules.\n\n# Subagents\n\nDisabled: vision\n",
+        )
+        self.assertTrue(updated.startswith(text))
+        updated_no_newline = agents.add_disabled_to_agents_md(
+            "# Workflow\n\nNo trailing newline", "doubt"
+        )
+        self.assertTrue(updated_no_newline.startswith("# Workflow\n\nNo trailing newline\n"))
+        self.assertIn("# Subagents\n\nDisabled: doubt\n", updated_no_newline)
+
+    def test_agents_md_existing_section_adds_to_disabled_line(self):
+        text = (
+            "# Workflow\n\nRules.\n\n"
+            "# Subagents\n\nDisabled: craft, doubt\n\n"
+            "# Peak Hours\n\nWindow.\n"
+        )
+        updated = agents.add_disabled_to_agents_md(text, "vision")
+        self.assertEqual(
+            updated,
+            "# Workflow\n\nRules.\n\n"
+            "# Subagents\n\nDisabled: craft, doubt, vision\n\n"
+            "# Peak Hours\n\nWindow.\n",
+        )
+
+        section_without_line = "# Subagents\n\nOther notes.\n"
+        updated = agents.add_disabled_to_agents_md(section_without_line, "vision")
+        self.assertEqual(
+            updated,
+            "# Subagents\n\nDisabled: vision\n\nOther notes.\n",
+        )
+
+    def test_agents_md_name_already_present_is_unchanged(self):
+        text = "# Subagents\n\nDisabled: craft, vision\n"
+        self.assertEqual(agents.add_disabled_to_agents_md(text, "vision"), text)
+        self.assertEqual(
+            agents.add_disabled_to_agents_md(text, "vision").count("vision"), 1
+        )
+
+    def test_disable_in_repo_fixture_missing_file_asks_before_creating(self):
+        agent = agents.Agent(name="vision", assignable=True, needs_image=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            answers = [tmp, "y", "n"]
+            prompts = []
+            out, err = io.StringIO(), io.StringIO()
+
+            def read(prompt):
+                prompts.append(prompt)
+                return answers.pop(0)
+
+            agents._ui_disable_in_repo(agent, read, out, err)
+            agents_md = os.path.join(tmp, "AGENTS.md")
+            self.assertFalse(os.path.exists(agents_md))
+            self.assertTrue(any("does not exist" in p for p in prompts))
+
+            answers = [tmp, "y", "y"]
+            out, err = io.StringIO(), io.StringIO()
+            agents._ui_disable_in_repo(agent, lambda prompt: answers.pop(0), out, err)
+            self.assertTrue(os.path.isfile(agents_md))
+            with open(agents_md, "r", encoding="utf-8", newline="") as handle:
+                self.assertEqual(handle.read(), "# Subagents\n\nDisabled: vision\n")
+            output = out.getvalue()
+            self.assertIn("Hard switch for this repo", output)
+            self.assertIn(".opencode/opencode.jsonc", output)
+            self.assertIn(
+                '{ "agents": { "vision": { "disabled": true } } }', output
+            )
+
+    def test_disable_in_repo_fixture_present_file_twice_does_not_duplicate(self):
+        agent = agents.Agent(name="vision", assignable=True, needs_image=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            agents_md = os.path.join(tmp, "AGENTS.md")
+            with open(agents_md, "w", encoding="utf-8", newline="") as handle:
+                handle.write(
+                    "# Workflow\n\nRules.\n\n"
+                    "# Subagents\n\nDisabled: craft\n\n"
+                    "# Peak Hours\n\nWindow.\n"
+                )
+            out = io.StringIO()
+            answers = iter([tmp, "y"])
+            agents._ui_disable_in_repo(
+                agent,
+                lambda prompt: next(answers),
+                out,
+                io.StringIO(),
+            )
+            with open(agents_md, "r", encoding="utf-8", newline="") as handle:
+                first = handle.read()
+            self.assertIn("Disabled: craft, vision\n", first)
+
+            out = io.StringIO()
+            answers = iter([tmp, "y"])
+            agents._ui_disable_in_repo(
+                agent,
+                lambda prompt: next(answers),
+                out,
+                io.StringIO(),
+            )
+            with open(agents_md, "r", encoding="utf-8", newline="") as handle:
+                second = handle.read()
+            self.assertEqual(first, second)
+            self.assertEqual(second.count("vision"), 1)
+            self.assertIn("already disabled", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

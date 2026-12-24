@@ -6,6 +6,7 @@ Standard library only, Python 3.8+. Every path is relative to the repo root
 """
 
 import argparse
+import io
 import json
 import os
 import re
@@ -511,6 +512,7 @@ def render_agent_rows(agents: List[Agent], config: Config) -> List[str]:
     ]
 
 
+
 def _load_state(settings: Settings):
     agents_list = discover_agents(os.path.join(settings.root, "agents"))
     names = [agent.name for agent in agents_list]
@@ -887,6 +889,458 @@ def cmd_models(
     return 0
 
 
+# --- Interactive UI --------------------------------------------------------
+
+MAX_MODEL_CHOICES = 30
+SUBAGENTS_HEADING_RE = re.compile(r"^#\s+Subagents\s*$")
+DISABLED_LINE_RE = re.compile(r"^([ \t]*Disabled[ \t]*:[ \t]*)(.*)$")
+
+
+def format_age(fetched_at: Optional[float], now: Optional[float] = None) -> str:
+    if not fetched_at:
+        return "never"
+    current = time.time() if now is None else now
+    seconds = max(0, int(current - fetched_at))
+    if seconds < 60:
+        return "just now"
+    minutes = seconds // 60
+    if minutes < 60:
+        return "{} min ago".format(minutes)
+    hours = minutes // 60
+    if hours < 24:
+        return "{} h ago".format(hours)
+    return "{} d ago".format(hours // 24)
+
+
+def format_catalog_summary(
+    catalog: Optional[Catalog], now: Optional[float] = None
+) -> str:
+    if catalog is None:
+        return "models unavailable"
+    model_count = sum(len(models) for models in catalog.providers.values())
+    provider_count = sum(1 for models in catalog.providers.values() if models)
+    summary = "{} models · {} providers · fetched {}".format(
+        model_count, provider_count, format_age(catalog.fetched_at, now)
+    )
+    if catalog.stale:
+        summary += " (stale)"
+    return summary
+
+
+def render_main_screen(
+    agents_list: List[Agent],
+    config: Config,
+    catalog: Optional[Catalog],
+    now: Optional[float] = None,
+) -> List[str]:
+    rows = render_agent_rows(agents_list, config)
+    lines = ["Mind & Craft — agent settings", ""]
+    for index, row in enumerate(rows, 1):
+        lines.append("  {}) {}".format(index, row))
+    lines.append("")
+    lines.append(
+        "  r) refresh models   {}".format(format_catalog_summary(catalog, now))
+    )
+    lines.append("  q) quit")
+    return lines
+
+
+def render_agent_screen(agent: Agent, config: Config) -> List[str]:
+    name, state, model, effort = format_agent_row(agent, config)
+    if not agent.assignable:
+        model_text = model
+        effort_text = "–"
+    elif model == "(no model)":
+        model_text = "(none)"
+        effort_text = "–"
+    else:
+        model_text = model
+        effort_text = effort
+    lines = [
+        "{} — {}".format(name, state),
+        "  model    {}".format(model_text),
+        "  effort   {}".format(effort_text),
+        "",
+    ]
+    if agent.assignable:
+        lines.append("  1) change model")
+        lines.append("  2) change effort")
+    lines.append("  3) back")
+    lines.append(
+        "  4) {}".format(
+            "turn on everywhere" if state == "off" else "turn off everywhere"
+        )
+    )
+    lines.append("  5) disable in one repo")
+    return lines
+
+
+def filter_models(catalog: Catalog, query: Optional[str]) -> List[Model]:
+    filtered = filter_catalog(catalog, query)
+    return [
+        model
+        for provider in sorted(filtered.providers)
+        for model in filtered.providers[provider]
+    ]
+
+
+def too_many_models(models: List[Model]) -> bool:
+    return len(models) > MAX_MODEL_CHOICES
+
+
+def order_model_choices(models: List[Model], needs_image: bool) -> List[Model]:
+    """For a needs-image agent: image-capable, then unknown, then the rest."""
+    if not needs_image:
+        return list(models)
+    rank = {True: 0, None: 1, False: 2}
+    return sorted(models, key=lambda model: rank[model.image])
+
+
+def build_model_choices(models: List[Model], current_spec: str = "") -> List[str]:
+    """Render already-ordered models, grouped by provider, numbered from 1."""
+    parsed = parse_model_spec(current_spec)
+    current = "{}/{}".format(parsed[0], parsed[1]) if parsed else ""
+    lines = []
+    last_provider = None
+    for index, model in enumerate(models, 1):
+        if model.provider != last_provider:
+            lines.append(model.provider)
+            last_provider = model.provider
+        tags = []
+        if model.image is True:
+            tags.append("[image]")
+        elif model.image is None:
+            tags.append("[image?]")
+        if current and current == "{}/{}".format(model.provider, model.id):
+            tags.append("[current]")
+        suffix = "  " + "  ".join(tags) if tags else ""
+        lines.append("  {}) {}{}".format(index, model.id, suffix))
+    return lines
+
+
+def effort_options(model: Optional[Model]) -> List[str]:
+    """Provider default ("") first, then the model's variants in catalog order."""
+    options = [""]
+    if model is not None:
+        options.extend(model.variants)
+    return options
+
+
+def effort_option_lines(options: List[str], current: str = "") -> List[str]:
+    lines = []
+    for index, value in enumerate(options, 1):
+        label = "provider default" if value == "" else value
+        if value == current:
+            label += "  [current]"
+        lines.append("  {}) {}".format(index, label))
+    return lines
+
+
+def soft_snippet(name: str) -> str:
+    return "# Subagents\n\nDisabled: {}".format(name)
+
+
+def hard_snippet(name: str) -> str:
+    return '{ "agents": { ' + json.dumps(name) + ': { "disabled": true } } }'
+
+
+def add_disabled_to_agents_md(text: Optional[str], name: str) -> str:
+    """Add name to the Disabled: line of the # Subagents section of AGENTS.md."""
+    text = text or ""
+    if not text.strip():
+        return "# Subagents\n\nDisabled: {}\n".format(name)
+
+    lines = text.splitlines(keepends=True)
+    newline = _default_newline(lines)
+
+    heading = None
+    for index, line in enumerate(lines):
+        if SUBAGENTS_HEADING_RE.match(line.rstrip("\r\n")):
+            heading = index
+            break
+
+    if heading is None:
+        out = list(lines)
+        if out and not out[-1].endswith(("\n", "\r")):
+            out[-1] += newline
+        if out and out[-1].strip() != "":
+            out.append(newline)
+        out.append("# Subagents" + newline)
+        out.append(newline)
+        out.append("Disabled: " + name + newline)
+        return "".join(out)
+
+    end = len(lines)
+    for index in range(heading + 1, len(lines)):
+        if re.match(r"^#\s", lines[index]):
+            end = index
+            break
+
+    for index in range(heading + 1, end):
+        raw = lines[index].rstrip("\r\n")
+        match = DISABLED_LINE_RE.match(raw)
+        if not match:
+            continue
+        existing = [part.strip() for part in match.group(2).split(",") if part.strip()]
+        if name in existing:
+            return text
+        ending = lines[index][len(raw):]
+        lines[index] = match.group(1) + ", ".join(existing + [name]) + ending
+        return "".join(lines)
+
+    insert_at = heading + 1
+    prefix = lines[:insert_at]
+    rest = lines[insert_at:]
+    if rest and rest[0].strip() == "":
+        prefix.append(rest.pop(0))
+    else:
+        if not lines[insert_at - 1].endswith(("\n", "\r")):
+            prefix.append(newline)
+        prefix.append(newline)
+    entry = ["Disabled: " + name + newline]
+    if rest and rest[0].strip() != "":
+        entry.append(newline)
+    return "".join(prefix + entry + rest)
+
+
+def _load_catalog(fetcher, root: str, err):
+    try:
+        catalog = fetcher(root=root)
+    except ToolError as exc:
+        print("Error: {}".format(exc), file=err)
+        return None
+    if catalog.stale:
+        print(stale_notice(catalog), file=err)
+    return catalog
+
+
+def _apply_set(settings, agent_name, spec, catalog, out, err):
+    # The picker already reported a stale catalog; avoid a second notice.
+    current = Catalog(
+        providers=catalog.providers,
+        fetched_at=catalog.fetched_at,
+        stale=False,
+        error=None,
+    )
+    rc = cmd_set(
+        settings,
+        agent_name,
+        spec,
+        fetch=lambda root: current,
+        out=io.StringIO(),
+        err=err,
+    )
+    if rc != 0:
+        return catalog
+    print("Applied.", file=out)
+    cmd_deploy(settings, out=out, err=err)
+    return catalog
+
+
+def _ui_change_model(settings, agent, config, catalog, fetcher, read, out, err):
+    fresh = _load_catalog(fetcher, settings.root, err)
+    if fresh is None:
+        return catalog
+    catalog = fresh
+    current = config.assignments.get(agent.name, "")
+    while True:
+        query = read("Filter (Enter lists all): ").strip()
+        matches = filter_models(catalog, query)
+        if not matches:
+            print("No models match.", file=out)
+            return catalog
+        if too_many_models(matches):
+            print(
+                "{} models match; enter a narrower filter.".format(len(matches)),
+                file=out,
+            )
+            continue
+        ordered = order_model_choices(matches, agent.needs_image)
+        print("", file=out)
+        for line in build_model_choices(ordered, current):
+            print(line, file=out)
+        print("", file=out)
+        selection = read("Model number (Enter cancels): ").strip()
+        if not selection:
+            return catalog
+        if not selection.isdigit() or not (1 <= int(selection) <= len(ordered)):
+            print("Unknown choice.", file=out)
+            continue
+        chosen = ordered[int(selection) - 1]
+        _, current_variant = split_model_spec(current)
+        variant = current_variant if current_variant in chosen.variants else ""
+        spec = "{}/{}".format(chosen.provider, chosen.id)
+        if variant:
+            spec += "#" + variant
+        return _apply_set(settings, agent.name, spec, catalog, out, err)
+
+
+def _ui_change_effort(settings, agent, config, catalog, fetcher, read, out, err):
+    assignment = config.assignments.get(agent.name, "").strip()
+    parsed = parse_model_spec(assignment)
+    if parsed is None:
+        print("Assign a model first.", file=out)
+        return catalog
+    fresh = _load_catalog(fetcher, settings.root, err)
+    if fresh is not None:
+        catalog = fresh
+    if catalog is None:
+        return catalog
+    provider, model_id, current_variant = parsed
+    model_part = "{}/{}".format(provider, model_id)
+    model = find_model(catalog, provider, model_id)
+    if model is None:
+        print(
+            "Error: model '{}' is not in the catalog.".format(model_part),
+            file=err,
+        )
+        return catalog
+    options = effort_options(model)
+    print("", file=out)
+    for line in effort_option_lines(options, current_variant):
+        print(line, file=out)
+    print("", file=out)
+    selection = read("Effort number (Enter cancels): ").strip()
+    if not selection:
+        return catalog
+    if not selection.isdigit() or not (1 <= int(selection) <= len(options)):
+        print("Unknown choice.", file=out)
+        return catalog
+    value = options[int(selection) - 1]
+    spec = model_part + ("#" + value if value else "")
+    return _apply_set(settings, agent.name, spec, catalog, out, err)
+
+
+def _ui_toggle_everywhere(settings, agent, config, out, err):
+    command = cmd_enable if agent.name in config.disabled else cmd_disable
+    rc = command(settings, agent.name, out=io.StringIO(), err=err)
+    if rc != 0:
+        return
+    print("Applied.", file=out)
+    cmd_deploy(settings, out=out, err=err)
+
+
+def _confirm(read, prompt: str) -> bool:
+    return read(prompt).strip().lower() in ("y", "yes")
+
+
+def _ui_disable_in_repo(agent, read, out, err):
+    path = read("Repository path: ").strip()
+    if not path:
+        return
+    repo = os.path.abspath(os.path.expanduser(path))
+    if not os.path.isdir(repo):
+        print("Error: '{}' is not a directory.".format(repo), file=err)
+        return
+    agents_md = os.path.join(repo, "AGENTS.md")
+    print("", file=out)
+    print(soft_snippet(agent.name), file=out)
+    print("", file=out)
+    if not _confirm(read, "Add '{}' to {}? [y/N] ".format(agent.name, agents_md)):
+        return
+    if not os.path.isfile(agents_md):
+        if not _confirm(read, "{} does not exist. Create it? [y/N] ".format(agents_md)):
+            return
+        text = ""
+    else:
+        try:
+            with open(agents_md, "r", encoding="utf-8", newline="") as handle:
+                text = handle.read()
+        except OSError as exc:
+            print("Error: {}".format(exc), file=err)
+            return
+    updated = add_disabled_to_agents_md(text, agent.name)
+    if os.path.isfile(agents_md) and updated == text:
+        print("'{}' is already disabled in {}.".format(agent.name, agents_md), file=out)
+    else:
+        try:
+            with open(agents_md, "w", encoding="utf-8", newline="") as handle:
+                handle.write(updated)
+        except OSError as exc:
+            print("Error: {}".format(exc), file=err)
+            return
+        print("Updated {}.".format(agents_md), file=out)
+    print("", file=out)
+    print(
+        "Hard switch for this repo, merge into {}/.opencode/opencode.jsonc:".format(
+            repo
+        ),
+        file=out,
+    )
+    print(hard_snippet(agent.name), file=out)
+
+
+def _agent_menu(settings, agent_name, catalog, fetcher, read, out, err):
+    while True:
+        agents_list, _, config, _ = _load_state(settings)
+        agent = next((a for a in agents_list if a.name == agent_name), None)
+        if agent is None:
+            return catalog
+        print("", file=out)
+        for line in render_agent_screen(agent, config):
+            print(line, file=out)
+        print("", file=out)
+        choice = read("> ").strip()
+        if choice in ("", "3"):
+            return catalog
+        if choice == "1" and agent.assignable:
+            catalog = _ui_change_model(
+                settings, agent, config, catalog, fetcher, read, out, err
+            )
+        elif choice == "2" and agent.assignable:
+            catalog = _ui_change_effort(
+                settings, agent, config, catalog, fetcher, read, out, err
+            )
+        elif choice == "4":
+            _ui_toggle_everywhere(settings, agent, config, out, err)
+        elif choice == "5":
+            _ui_disable_in_repo(agent, read, out, err)
+        else:
+            print("Unknown choice.", file=out)
+
+
+def cmd_ui(settings: Settings, fetch=None, out=None, err=None, input_fn=None) -> int:
+    out = sys.stdout if out is None else out
+    err = sys.stderr if err is None else err
+    read = input if input_fn is None else input_fn
+    fetcher = fetch_catalog if fetch is None else fetch
+
+    try:
+        _, _, config, _ = _load_state(settings)
+        _notify_unknown_keys(config, err)
+        catalog = _load_catalog(fetcher, settings.root, err)
+        while True:
+            agents_list, _, config, _ = _load_state(settings)
+            for line in render_main_screen(agents_list, config, catalog):
+                print(line, file=out)
+            print("", file=out)
+            choice = read("> ").strip().lower()
+            if choice == "q":
+                return 0
+            if choice == "r":
+                fresh = _load_catalog(fetcher, settings.root, err)
+                if fresh is not None:
+                    catalog = fresh
+                continue
+            if choice.isdigit():
+                index = int(choice)
+                if 1 <= index <= len(agents_list):
+                    catalog = _agent_menu(
+                        settings,
+                        agents_list[index - 1].name,
+                        catalog,
+                        fetcher,
+                        read,
+                        out,
+                        err,
+                    )
+                    continue
+            print("Unknown choice.", file=out)
+    except (KeyboardInterrupt, EOFError):
+        print("", file=out)
+        return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
@@ -952,8 +1406,7 @@ def main(argv=None) -> int:
         return cmd_disable(settings, args.agent)
     if args.command == "deploy":
         return cmd_deploy(settings)
-    parser.print_help()
-    return 0
+    return cmd_ui(settings)
 
 
 if __name__ == "__main__":
