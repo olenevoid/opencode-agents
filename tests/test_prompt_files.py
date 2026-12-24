@@ -205,17 +205,8 @@ class PromptFileContractTests(unittest.TestCase):
     def test_mind_gate_has_every_spec_bullet(self):
         _, mind_body = parse_prompt(prompt_path(AGENTS_DIR, "mind"))
         bullets = spec_gate_bullets()
-        # The SPEC has one extra bullet about a plain "yes" reply; F4 adds it
-        # to mind.md, so it is not required here yet.
-        yes_bullets = [
-            bullet
-            for bullet in bullets
-            if "yes" in bullet.lower() and "change" in bullet.lower()
-        ]
-        self.assertEqual(len(yes_bullets), 1, bullets)
-        checked = [bullet for bullet in bullets if bullet not in yes_bullets]
 
-        # Short phrases, one per remaining SPEC gate bullet, matched against
+        # Short phrases, one per SPEC gate bullet, matched against
         # mind.md rather than the SPEC so wording edits to the SPEC alone do
         # not break this test.
         phrases = [
@@ -223,9 +214,10 @@ class PromptFileContractTests(unittest.TestCase):
             "Normal flow:",
             "may skip the task file, never the go",
             "Not sure it was a go? It wasn't",
+            "for that change only",
             "binds every subagent that can change files",
         ]
-        self.assertEqual(len(checked), len(phrases))
+        self.assertEqual(len(bullets), len(phrases))
         for phrase in phrases:
             self.assertIn(phrase, mind_body)
 
