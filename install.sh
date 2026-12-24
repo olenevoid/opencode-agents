@@ -14,4 +14,4 @@ if [ ! -f "$CONF_FILE" ]; then
     cp "${SCRIPT_DIR}/agents.example" "$CONF_FILE"
 fi
 
-exec "${SCRIPT_DIR}/agents.py" deploy "$@"
+exec python3 "${SCRIPT_DIR}/agents.py" deploy "$@"

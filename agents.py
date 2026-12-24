@@ -655,8 +655,10 @@ def _plan_deploy(settings: Settings, agents_list: List[Agent], config: Config):
             writes.append(
                 ("agents/" + agent.name + ".md", render_agent_text(text, model_spec))
             )
-        else:
+        elif disabled:
             right = "off"
+        else:
+            right = "(no model)"
         rows.append((agent.name, right))
 
     commands_dir = os.path.join(settings.root, "commands")
@@ -795,7 +797,9 @@ def cmd_list(settings: Settings, out=None, err=None) -> int:
     warn_invalid_assignments(
         agents_list, config, err, load_cache(settings.root), from_cache=True
     )
-    for line in render_agent_rows(agents_list, config):
+    for agent, line in zip(agents_list, render_agent_rows(agents_list, config)):
+        if agent.assignable and agent.needs_image:
+            line += "  needs image"
         print(line, file=out)
     return 0
 

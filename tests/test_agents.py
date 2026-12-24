@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -385,6 +386,37 @@ class CliTests(unittest.TestCase):
             self.assertIn("uses the model picked in opencode", by_name["mind"])
             self.assertIn("ghost", err.getvalue())
             self.assertIn("ignoring unknown agent key", err.getvalue())
+
+    def test_list_marks_needs_image_agent_with_suffix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_file(
+                os.path.join(tmp, "agents", "craft.md"),
+                "---\nmodel: {{MODEL}}\n---\n",
+            )
+            write_file(
+                os.path.join(tmp, "agents", "vision.md"),
+                "---\nmodel: {{MODEL}} # needs: image\n---\n",
+            )
+            write_file(os.path.join(tmp, "agents.example"), "# template\n")
+            write_file(
+                os.path.join(tmp, "agents.conf"),
+                "craft=opencode-go/deepseek-v4.1-flash\nvision=opencode-go/deepseek-v4.1-flash\n",
+            )
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_list(agents.Settings(root=tmp), out=out, err=err)
+            self.assertEqual(rc, 0, err.getvalue())
+            lines = out.getvalue().splitlines()
+            by_name = {line.split()[0]: line for line in lines}
+            self.assertTrue(by_name["vision"].endswith("needs image"), by_name["vision"])
+            self.assertNotIn("needs image", by_name["craft"])
+
+            # UI rows keep their sample format, without the suffix.
+            ui_agents = agents.discover_agents(os.path.join(tmp, "agents"))
+            config = agents.load_config(
+                os.path.join(tmp, "agents.conf"), [a.name for a in ui_agents]
+            )
+            screen = "\n".join(agents.render_main_screen(ui_agents, config, None))
+            self.assertNotIn("needs image", screen)
 
     def test_list_uses_example_when_config_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1037,7 +1069,7 @@ class DeployTests(unittest.TestCase):
                 agents.load_manifest(config_dir),
                 ["agents/hands.md", "agents/mind.md", "commands/help.md", "commands/start.md"],
             )
-            self.assertIn("vision -> off", out.splitlines())
+            self.assertIn("vision -> (no model)", out.splitlines())
 
     def test_unrelated_files_in_agents_and_commands_survive_every_deploy(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1143,6 +1175,18 @@ class DeployTests(unittest.TestCase):
                 ["agents/hands.md", "agents/mind.md", "commands/help.md", "commands/start.md"],
             )
             self.assertIsNone(agents.load_manifest(os.path.join(tmp, "nowhere")))
+
+    def test_summary_distinguishes_no_model_from_off(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "hands=p/model\ndisabled=mind\n")
+            rc, out, err, _ = self.deploy(tmp)
+            self.assertEqual(rc, 0, err)
+            lines = out.splitlines()
+            self.assertIn("hands -> p/model", lines)
+            self.assertIn("vision -> (no model)", lines)
+            self.assertIn("mind -> off", lines)
+            self.assertIn("start -> off", lines)
+            self.assertIn("help -> hands", lines)
 
     def test_command_without_agent_frontmatter_is_not_deployed(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1848,6 +1892,35 @@ class InteractiveLoopTests(unittest.TestCase):
                 self.assertTrue(block.startswith(summary), block[:200])
             self.assertNotIn("Reloaded", out)
             self.assertNotIn("opencode reload", out)
+
+
+class InstallerTests(unittest.TestCase):
+    def test_installer_uses_python3_without_executable_bit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("install.sh", "agents.py"):
+                shutil.copy2(
+                    os.path.join(REPO_ROOT, name), os.path.join(tmp, name)
+                )
+            os.chmod(os.path.join(tmp, "agents.py"), 0o644)
+            write_file(os.path.join(tmp, "agents.example"), "# template\n")
+            write_file(
+                os.path.join(tmp, "agents", "mind.md"),
+                "---\nmode: all\n---\nbody\n",
+            )
+            config_dir = os.path.join(tmp, "config")
+            proc = subprocess.run(
+                ["bash", os.path.join(tmp, "install.sh"), "--config-dir", config_dir],
+                cwd=tmp,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("mind -> default", proc.stdout)
+            self.assertNotIn("Permission denied", proc.stderr)
+            self.assertTrue(
+                os.path.isfile(os.path.join(config_dir, "agents", "mind.md"))
+            )
 
 
 if __name__ == "__main__":
