@@ -1,0 +1,234 @@
+import os
+import unittest
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+AGENTS_DIR = os.path.join(REPO_ROOT, "agents")
+COMMANDS_DIR = os.path.join(REPO_ROOT, "commands")
+SPEC_PATH = os.path.join(REPO_ROOT, "docs", "SPEC.md")
+
+
+def _unquote(value):
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        return value[1:-1]
+    return value
+
+
+def parse_prompt(path):
+    """Parse the small YAML subset the prompt files use: scalars and a list of maps."""
+    with open(path, "r", encoding="utf-8") as handle:
+        text = handle.read()
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        raise AssertionError("missing opening frontmatter fence: " + path)
+    end = None
+    for index in range(1, len(lines)):
+        if lines[index].strip() == "---":
+            end = index
+            break
+    if end is None:
+        raise AssertionError("missing closing frontmatter fence: " + path)
+
+    frontmatter = {}
+    current_list = None
+    current_item = None
+    for line in lines[1:end]:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith((" ", "\t")):
+            key, _, value = line.partition(":")
+            key = key.strip()
+            value = value.strip()
+            if value:
+                frontmatter[key] = _unquote(value)
+                current_list = None
+            else:
+                frontmatter[key] = []
+                current_list = frontmatter[key]
+            current_item = None
+        else:
+            stripped = line.strip()
+            if current_list is None:
+                raise AssertionError("unexpected indented line in " + path)
+            if stripped.startswith("- "):
+                current_item = {}
+                key, _, value = stripped[2:].partition(":")
+                current_item[key.strip()] = _unquote(value)
+                current_list.append(current_item)
+            else:
+                if current_item is None:
+                    raise AssertionError("list item continuation before item in " + path)
+                key, _, value = stripped.partition(":")
+                current_item[key.strip()] = _unquote(value)
+
+    body = "\n".join(lines[end + 1 :])
+    return frontmatter, body
+
+
+def prompt_path(directory, name):
+    return os.path.join(directory, name + ".md")
+
+
+def spec_gate_bullets():
+    with open(SPEC_PATH, "r", encoding="utf-8") as handle:
+        lines = handle.read().splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        if line.strip() == "### The gate":
+            start = index + 1
+            break
+    if start is None:
+        raise AssertionError("SPEC has no '### The gate' section")
+
+    quote = []
+    in_quote = False
+    for line in lines[start:]:
+        stripped = line.strip()
+        if not in_quote:
+            if stripped.startswith(">"):
+                in_quote = True
+            else:
+                continue
+        elif not stripped.startswith(">"):
+            break
+        quote.append(stripped[1:].lstrip())
+    bullets = [line for line in quote if line.startswith("- ")]
+    if not bullets:
+        raise AssertionError("SPEC gate quote has no bullets")
+    return bullets
+
+
+class PromptFileContractTests(unittest.TestCase):
+    def test_modes(self):
+        expected = {
+            "mind": "primary",
+            "craft": "subagent",
+            "vision": "subagent",
+            "doubt": "subagent",
+        }
+        for name, mode in expected.items():
+            frontmatter, _ = parse_prompt(prompt_path(AGENTS_DIR, name))
+            self.assertEqual(frontmatter.get("mode"), mode, name)
+
+    def test_default_deny_permissions(self):
+        for name in ("vision", "doubt"):
+            frontmatter, _ = parse_prompt(prompt_path(AGENTS_DIR, name))
+            permissions = frontmatter["permissions"]
+            self.assertTrue(permissions, name)
+            self.assertEqual(
+                permissions[0],
+                {"action": "*", "resource": "*", "effect": "deny"},
+                name,
+            )
+        for name in ("mind", "craft"):
+            frontmatter, _ = parse_prompt(prompt_path(AGENTS_DIR, name))
+            wildcard_denies = [
+                permission
+                for permission in frontmatter["permissions"]
+                if permission.get("action") == "*"
+                and permission.get("resource") == "*"
+                and permission.get("effect") == "deny"
+            ]
+            self.assertEqual(wildcard_denies, [], name)
+
+    def test_subagent_allowlist(self):
+        expected = {"craft", "doubt", "vision", "explore", "general"}
+        frontmatter, _ = parse_prompt(prompt_path(AGENTS_DIR, "mind"))
+        allows = [
+            permission["resource"]
+            for permission in frontmatter["permissions"]
+            if permission.get("action") == "subagent"
+            and permission.get("effect") == "allow"
+        ]
+        self.assertEqual(len(allows), len(expected), allows)
+        self.assertEqual(set(allows), expected)
+
+        for name in ("craft", "vision", "doubt"):
+            frontmatter, _ = parse_prompt(prompt_path(AGENTS_DIR, name))
+            allows = [
+                permission["resource"]
+                for permission in frontmatter["permissions"]
+                if permission.get("action") == "subagent"
+                and permission.get("effect") == "allow"
+            ]
+            self.assertEqual(allows, [], name)
+
+    def test_craft_does_not_mention_vision(self):
+        with open(prompt_path(AGENTS_DIR, "craft"), "r", encoding="utf-8") as handle:
+            self.assertNotIn("vision", handle.read().lower())
+
+    def test_no_file_mentions_hands(self):
+        for directory in (AGENTS_DIR, COMMANDS_DIR):
+            for root, _, files in os.walk(directory):
+                for name in sorted(files):
+                    path = os.path.join(root, name)
+                    with open(path, "r", encoding="utf-8") as handle:
+                        text = handle.read()
+                    self.assertNotIn("hands", text.lower(), path)
+
+    def test_start_command(self):
+        frontmatter, body = parse_prompt(prompt_path(COMMANDS_DIR, "start"))
+        self.assertEqual(frontmatter.get("agent"), "mind")
+        gate_sentence = (
+            "Discuss first. No code changes until I explicitly say to implement. "
+            "A question, an idea or a bug report gets an answer and a plan, never a patch."
+        )
+        self.assertIn(gate_sentence, body)
+        with open(prompt_path(COMMANDS_DIR, "start"), "r", encoding="utf-8") as handle:
+            self.assertNotIn("docs/reviews", handle.read())
+
+    def test_prompt_body_line_targets(self):
+        # Body lines are the lines after the closing fence, with leading and
+        # trailing blank lines trimmed; blank lines between sections count.
+        targets = {"mind": 65, "craft": 25, "vision": 25, "doubt": 30}
+        for name, target in targets.items():
+            _, body = parse_prompt(prompt_path(AGENTS_DIR, name))
+            lines = body.strip("\n").splitlines()
+            self.assertTrue(lines, name)
+            self.assertLessEqual(len(lines), target, name)
+
+    def test_frontmatter_has_no_v1_or_temperature_keys(self):
+        allowed = {
+            AGENTS_DIR: {"description", "mode", "model", "permissions"},
+            COMMANDS_DIR: {"description", "agent"},
+        }
+        for directory, keys in allowed.items():
+            for name in sorted(os.listdir(directory)):
+                if not name.endswith(".md"):
+                    continue
+                path = os.path.join(directory, name)
+                frontmatter, _ = parse_prompt(path)
+                self.assertNotIn("temperature", frontmatter, path)
+                self.assertNotIn("permission", frontmatter, path)
+                self.assertLessEqual(set(frontmatter), keys, path)
+
+    def test_mind_gate_has_every_spec_bullet(self):
+        _, mind_body = parse_prompt(prompt_path(AGENTS_DIR, "mind"))
+        bullets = spec_gate_bullets()
+        # The SPEC has one extra bullet about a plain "yes" reply; F4 adds it
+        # to mind.md, so it is not required here yet.
+        yes_bullets = [
+            bullet
+            for bullet in bullets
+            if "yes" in bullet.lower() and "change" in bullet.lower()
+        ]
+        self.assertEqual(len(yes_bullets), 1, bullets)
+        checked = [bullet for bullet in bullets if bullet not in yes_bullets]
+
+        # Short phrases, one per remaining SPEC gate bullet, matched against
+        # mind.md rather than the SPEC so wording edits to the SPEC alone do
+        # not break this test.
+        phrases = [
+            "is not a go",
+            "Normal flow:",
+            "may skip the task file, never the go",
+            "Not sure it was a go? It wasn't",
+            "binds every subagent that can change files",
+        ]
+        self.assertEqual(len(checked), len(phrases))
+        for phrase in phrases:
+            self.assertIn(phrase, mind_body)
+
+
+if __name__ == "__main__":
+    unittest.main()
