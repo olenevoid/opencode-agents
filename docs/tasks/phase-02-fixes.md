@@ -6,7 +6,7 @@ The tool meets SPEC section 4, the ownership rules and D13. No Critical finding.
 
 - [x] F1 Remove the personal path from the tracked facts
 - [x] F2 Report assignments that were never validated
-- [ ] F3 Test the interactive loop
+- [x] F3 Test the interactive loop
 - [ ] F4 Polish: installer call, deploy wording, image marker in `list`
 
 ## F1 Remove the personal path from the tracked facts
