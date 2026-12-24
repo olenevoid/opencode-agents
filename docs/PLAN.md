@@ -4,7 +4,7 @@ Status: in progress. Implementation started on the user's explicit "implement".
 
 | Phase | Tasks | File | Done |
 |---|---|---|---|
-| 1. V2 facts and migration | 2 | `docs/tasks/phase-01.md` | [ ] |
+| 1. V2 facts and migration | 2 | `docs/tasks/phase-01.md` | [x] |
 | 2. Settings tool | 4 | `docs/tasks/phase-02.md` | [ ] |
 | 3. Agents, prompts, `/start` | 5 | `docs/tasks/phase-03.md` | [ ] |
 | 4. READMEs | 1 | `docs/tasks/phase-04.md` | [ ] |
@@ -31,7 +31,13 @@ The final set is `mind`, `craft`, `vision`, `doubt`. The worker is still named `
 - Scratch files go in `.tmp/`. Leave the scratch project in place between tasks: later tasks reuse it.
 - Read `docs/SPEC.md`, `docs/v2-facts.md` and your own task before starting.
 - V2 docs are at https://opencode.ai/v2/docs/agents, `/models`, `/migrate-v1`, `/config`, `/permissions`. Where they disagree with `docs/v2-facts.md`, the recorded behavior of v2.2.0 wins.
+- **A scratch agent merges with a same-named global one** (`docs/v2-facts.md` item 12): its rules are appended after the global rules. A scratch check compares only the appended block, or uses an agent name that is not deployed globally. Today `mind` and `hands` are deployed globally.
 - Tests, from phase 2 on: `python3 -m unittest discover -s tests -t .`
+
+## Open decisions, for the user
+
+- **The `.env` prompt.** Today's agents read `.env` files without asking, because their own `read * allow` rule overrides opencode's built-in "ask" (`docs/v2-facts.md` item 12). V1 behaved the same, so phase 3 keeps this behavior until the user decides. The options, each two rules per agent: restore the prompt (`ask`), forbid the reads (`deny`), or keep it as it is. Mind recommends `ask`, which is what opencode's built-in agents do.
+- **License.** The repo will be public and has no license file. Waiting for the user's choice.
 
 ## After the last task
 
