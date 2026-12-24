@@ -212,6 +212,36 @@ def split_model_spec(value: str):
     return value, ""
 
 
+def parse_model_spec(value: str):
+    """Split `provider/model[#variant]` into (provider, model, variant).
+
+    The provider ends at the first `/`; the model id may contain more `/`
+    characters. The variant follows the first `#`; an absent variant is the
+    provider default (""). Returns None when there is no provider/model pair.
+    """
+    value = (value or "").strip()
+    if "#" in value:
+        value, variant = value.split("#", 1)
+        variant = variant.strip()
+    else:
+        variant = ""
+    if "/" not in value:
+        return None
+    provider, model_id = value.split("/", 1)
+    provider = provider.strip()
+    model_id = model_id.strip()
+    if not provider or not model_id:
+        return None
+    return provider, model_id, variant
+
+
+def find_model(catalog: Catalog, provider: str, model_id: str) -> Optional[Model]:
+    for model in catalog.providers.get(provider, []):
+        if model.id == model_id:
+            return model
+    return None
+
+
 # --- Catalog ---------------------------------------------------------------
 
 
@@ -425,32 +455,164 @@ def format_agent_row(agent: Agent, config: Config):
     return agent.name, state, model, effort
 
 
+def render_agent_rows(agents: List[Agent], config: Config) -> List[str]:
+    rows = [format_agent_row(agent, config) for agent in agents]
+    name_width = max([len(row[0]) for row in rows] + [4])
+    return [
+        "{}  {}  {}  effort: {}".format(
+            name.ljust(name_width), state.ljust(3), model, effort
+        )
+        for name, state, model, effort in rows
+    ]
+
+
+def _load_state(settings: Settings):
+    agents_list = discover_agents(os.path.join(settings.root, "agents"))
+    names = [agent.name for agent in agents_list]
+    conf_path = os.path.join(settings.root, "agents.conf")
+    template_path = os.path.join(settings.root, "agents.example")
+    config = load_config(conf_path, names, template_path)
+    return agents_list, names, config, conf_path
+
+
+def _notify_unknown_keys(config: Config, err) -> None:
+    for key in config.unknown_keys:
+        print("Notice: ignoring unknown agent key '{}'".format(key), file=err)
+
+
 # --- CLI -------------------------------------------------------------------
 
 
 def cmd_list(settings: Settings, out=None, err=None) -> int:
     out = sys.stdout if out is None else out
     err = sys.stderr if err is None else err
-    root = settings.root
-    agents = discover_agents(os.path.join(root, "agents"))
-    config = load_config(
-        os.path.join(root, "agents.conf"),
-        [agent.name for agent in agents],
-        os.path.join(root, "agents.example"),
-    )
-    for key in config.unknown_keys:
-        print("Notice: ignoring unknown agent key '{}'".format(key), file=err)
-
-    rows = [format_agent_row(agent, config) for agent in agents]
-    name_width = max([len(row[0]) for row in rows] + [4])
-    for name, state, model, effort in rows:
-        print(
-            "{}  {}  {}  effort: {}".format(
-                name.ljust(name_width), state.ljust(3), model, effort
-            ),
-            file=out,
-        )
+    agents_list, _, config, _ = _load_state(settings)
+    _notify_unknown_keys(config, err)
+    for line in render_agent_rows(agents_list, config):
+        print(line, file=out)
     return 0
+
+
+def cmd_set(
+    settings: Settings,
+    agent_name: str,
+    model_spec: str,
+    fetch=None,
+    out=None,
+    err=None,
+) -> int:
+    out = sys.stdout if out is None else out
+    err = sys.stderr if err is None else err
+    agents_list, names, config, conf_path = _load_state(settings)
+    _notify_unknown_keys(config, err)
+
+    agent = next((a for a in agents_list if a.name == agent_name), None)
+    if agent is None:
+        print("Error: unknown agent '{}'.".format(agent_name), file=err)
+        return 1
+    if not agent.assignable:
+        print(
+            "Error: agent '{}' is not assignable (its model line has no {{{{MODEL}}}}).".format(
+                agent_name
+            ),
+            file=err,
+        )
+        return 1
+
+    parsed = parse_model_spec(model_spec)
+    if parsed is None:
+        print(
+            "Error: invalid model '{}'; use provider/model[#variant].".format(
+                model_spec
+            ),
+            file=err,
+        )
+        return 1
+
+    fetcher = fetch_catalog if fetch is None else fetch
+    try:
+        catalog = fetcher(root=settings.root)
+    except (OpencodeNotFound, CatalogUnavailable) as exc:
+        print("Error: {}".format(exc), file=err)
+        return 1
+    if catalog.stale:
+        print(stale_notice(catalog), file=err)
+
+    provider, model_id, variant = parsed
+    full = "{}/{}".format(provider, model_id)
+    model = find_model(catalog, provider, model_id)
+    if model is None:
+        print("Error: model '{}' is not in the catalog.".format(full), file=err)
+        return 1
+    if variant and variant not in model.variants:
+        if model.variants:
+            print(
+                "Error: model '{}' has no variant '{}'; available variants: {}.".format(
+                    full, variant, ", ".join(model.variants)
+                ),
+                file=err,
+            )
+        else:
+            print(
+                "Error: model '{}' has no variants; omit it for the provider default.".format(
+                    full
+                ),
+                file=err,
+            )
+        return 1
+    if agent.needs_image:
+        if model.image is False:
+            print(
+                "Error: agent '{}' needs image input and model '{}' does not accept images.".format(
+                    agent_name, full
+                ),
+                file=err,
+            )
+            return 1
+        if model.image is None:
+            print(
+                "Warning: the catalog does not say whether '{}' accepts image input; accepted for agent '{}'.".format(
+                    full, agent_name
+                ),
+                file=err,
+            )
+
+    config.assignments[agent.name] = full + ("#" + variant if variant else "")
+    save_config(conf_path, config, names)
+    index = next(i for i, a in enumerate(agents_list) if a.name == agent_name)
+    print(render_agent_rows(agents_list, config)[index], file=out)
+    return 0
+
+
+def _toggle_disabled(settings, agent_name, disabled, out, err) -> int:
+    agents_list, names, config, conf_path = _load_state(settings)
+    _notify_unknown_keys(config, err)
+
+    agent = next((a for a in agents_list if a.name == agent_name), None)
+    if agent is None:
+        print("Error: unknown agent '{}'.".format(agent_name), file=err)
+        return 1
+    if disabled:
+        if agent_name not in config.disabled:
+            config.disabled.append(agent_name)
+    else:
+        config.disabled = [name for name in config.disabled if name != agent_name]
+    save_config(conf_path, config, names)
+    index = next(i for i, a in enumerate(agents_list) if a.name == agent_name)
+    print(render_agent_rows(agents_list, config)[index], file=out)
+    return 0
+
+
+def cmd_enable(settings: Settings, agent_name: str, out=None, err=None) -> int:
+    out = sys.stdout if out is None else out
+    err = sys.stderr if err is None else err
+    return _toggle_disabled(settings, agent_name, False, out, err)
+
+
+def cmd_disable(settings: Settings, agent_name: str, out=None, err=None) -> int:
+    out = sys.stdout if out is None else out
+    err = sys.stderr if err is None else err
+    return _toggle_disabled(settings, agent_name, True, out, err)
 
 
 def cmd_models(
@@ -499,6 +661,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_models.add_argument("filter", nargs="?", default=None, help="case-insensitive filter")
     sub.add_parser("list", parents=[common], help="show agents with state, model and effort")
+
+    p_set = sub.add_parser(
+        "set", parents=[common], help="assign a model and effort to an agent"
+    )
+    p_set.add_argument("agent", help="agent name")
+    p_set.add_argument("model", help="provider/model[#variant]")
+    p_enable = sub.add_parser("enable", parents=[common], help="enable an agent")
+    p_enable.add_argument("agent", help="agent name")
+    p_disable = sub.add_parser("disable", parents=[common], help="disable an agent")
+    p_disable.add_argument("agent", help="agent name")
     return parser
 
 
@@ -515,6 +687,12 @@ def main(argv=None) -> int:
         return cmd_models(settings, args.filter)
     if args.command == "list":
         return cmd_list(settings)
+    if args.command == "set":
+        return cmd_set(settings, args.agent, args.model)
+    if args.command == "enable":
+        return cmd_enable(settings, args.agent)
+    if args.command == "disable":
+        return cmd_disable(settings, args.agent)
     parser.print_help()
     return 0
 

@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from types import SimpleNamespace
 from unittest import mock
 
@@ -446,6 +447,449 @@ class CliTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn("no catalog", err.getvalue())
             self.assertEqual(out.getvalue(), "")
+
+
+class CommandTests(unittest.TestCase):
+    def make_catalog(self):
+        def entry(provider, model_id, variants=(), image=True):
+            item = {
+                "providerID": provider,
+                "id": model_id,
+                "variants": [{"id": variant} for variant in variants],
+            }
+            if image is not None:
+                item["capabilities"] = {
+                    "input": ["text", "image"] if image else ["text"]
+                }
+            return item
+
+        return agents.parse_catalog(
+            {
+                "data": [
+                    entry("p", "model", ["low", "high"], True),
+                    entry("p", "noimage", ["low"], False),
+                    entry("p", "unknownimage", [], None),
+                    entry("p", "org/nested", ["high"], True),
+                    entry("p", "novariants", [], True),
+                ]
+            }
+        )
+
+    def setup_repo(self, tmp, conf=None):
+        write_file(
+            os.path.join(tmp, "agents", "craft.md"),
+            "---\nmodel: {{MODEL}}\n---\n",
+        )
+        write_file(
+            os.path.join(tmp, "agents", "vision.md"),
+            "---\nmodel: {{MODEL}} # needs: image\n---\n",
+        )
+        write_file(
+            os.path.join(tmp, "agents", "mind.md"),
+            "---\nmode: all\n---\n",
+        )
+        write_file(os.path.join(tmp, "agents.example"), "# template\n")
+        if conf is not None:
+            write_file(os.path.join(tmp, "agents.conf"), conf)
+
+    def read_conf(self, tmp):
+        with open(os.path.join(tmp, "agents.conf"), "r", encoding="utf-8", newline="") as handle:
+            return handle.read()
+
+    def test_parse_model_spec_handles_nested_model_ids_and_variants(self):
+        self.assertEqual(
+            agents.parse_model_spec("opencode-go/deepseek-v4.1-flash#low"),
+            ("opencode-go", "deepseek-v4.1-flash", "low"),
+        )
+        self.assertEqual(
+            agents.parse_model_spec("openrouter/anthropic/claude-3.5#high"),
+            ("openrouter", "anthropic/claude-3.5", "high"),
+        )
+        self.assertEqual(
+            agents.parse_model_spec("nested/provider/model/id"),
+            ("nested", "provider/model/id", ""),
+        )
+        for bad in ["", "noslash", "/model", "provider/", "#high"]:
+            self.assertIsNone(agents.parse_model_spec(bad))
+
+    def test_set_assigns_model_and_variant_and_prints_list_row(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "craft=p/old#low\n")
+            catalog = self.make_catalog()
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_set(
+                agents.Settings(root=tmp),
+                "craft",
+                "p/model#high",
+                fetch=lambda root: catalog,
+                out=out,
+                err=err,
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertIn("p/model", out.getvalue())
+            self.assertIn("effort: high", out.getvalue())
+            self.assertEqual(err.getvalue(), "")
+            self.assertIn("craft=p/model#high\n", self.read_conf(tmp))
+
+            list_out = io.StringIO()
+            agents.cmd_list(agents.Settings(root=tmp), out=list_out, err=err)
+            craft_row = [
+                line for line in list_out.getvalue().splitlines() if line.startswith("craft")
+            ][0]
+            self.assertEqual(out.getvalue().strip(), craft_row)
+
+    def test_set_without_variant_means_provider_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_set(
+                agents.Settings(root=tmp),
+                "craft",
+                "p/model",
+                fetch=lambda root: self.make_catalog(),
+                out=out,
+                err=err,
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertIn("effort: default", out.getvalue())
+            self.assertIn("craft=p/model\n", self.read_conf(tmp))
+
+    def test_set_model_id_with_extra_slashes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_set(
+                agents.Settings(root=tmp),
+                "craft",
+                "p/org/nested#high",
+                fetch=lambda root: self.make_catalog(),
+                out=out,
+                err=err,
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertIn("p/org/nested", out.getvalue())
+            self.assertIn("craft=p/org/nested#high\n", self.read_conf(tmp))
+
+    def test_set_creates_config_from_example(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            conf_path = os.path.join(tmp, "agents.conf")
+            self.assertFalse(os.path.exists(conf_path))
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_set(
+                agents.Settings(root=tmp),
+                "craft",
+                "p/model#low",
+                fetch=lambda root: self.make_catalog(),
+                out=out,
+                err=err,
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            text = self.read_conf(tmp)
+            self.assertTrue(text.startswith("# template\n"))
+            self.assertIn("craft=p/model#low\n", text)
+
+    def test_set_unknown_agent_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+
+            def must_not_fetch(root):
+                raise AssertionError("catalog should not be fetched")
+
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_set(
+                agents.Settings(root=tmp),
+                "ghost",
+                "p/model",
+                fetch=must_not_fetch,
+                out=out,
+                err=err,
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("ghost", err.getvalue())
+            self.assertEqual(out.getvalue(), "")
+            self.assertFalse(os.path.exists(os.path.join(tmp, "agents.conf")))
+
+    def test_set_non_assignable_agent_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_set(
+                agents.Settings(root=tmp),
+                "mind",
+                "p/model",
+                fetch=lambda root: self.make_catalog(),
+                out=out,
+                err=err,
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("not assignable", err.getvalue())
+            self.assertEqual(out.getvalue(), "")
+
+    def test_set_malformed_model_spec_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_set(
+                agents.Settings(root=tmp),
+                "craft",
+                "model-without-provider",
+                fetch=lambda root: self.make_catalog(),
+                out=out,
+                err=err,
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("provider/model", err.getvalue())
+
+    def test_set_model_not_in_catalog_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_set(
+                agents.Settings(root=tmp),
+                "craft",
+                "p/missing",
+                fetch=lambda root: self.make_catalog(),
+                out=out,
+                err=err,
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("not in the catalog", err.getvalue())
+            self.assertFalse(os.path.exists(os.path.join(tmp, "agents.conf")))
+
+    def test_set_unknown_variant_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_set(
+                agents.Settings(root=tmp),
+                "craft",
+                "p/model#extreme",
+                fetch=lambda root: self.make_catalog(),
+                out=out,
+                err=err,
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("extreme", err.getvalue())
+            self.assertIn("low, high", err.getvalue())
+
+    def test_set_variant_on_model_without_variants_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_set(
+                agents.Settings(root=tmp),
+                "craft",
+                "p/novariants#low",
+                fetch=lambda root: self.make_catalog(),
+                out=out,
+                err=err,
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("no variants", err.getvalue())
+
+    def test_set_image_agent_refuses_model_without_image_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_set(
+                agents.Settings(root=tmp),
+                "vision",
+                "p/noimage",
+                fetch=lambda root: self.make_catalog(),
+                out=out,
+                err=err,
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("needs image input", err.getvalue())
+            self.assertFalse(os.path.exists(os.path.join(tmp, "agents.conf")))
+
+    def test_set_image_agent_accepts_unknown_image_capability_with_warning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_set(
+                agents.Settings(root=tmp),
+                "vision",
+                "p/unknownimage",
+                fetch=lambda root: self.make_catalog(),
+                out=out,
+                err=err,
+            )
+            self.assertEqual(rc, 0)
+            self.assertIn("Warning", err.getvalue())
+            self.assertIn("image", err.getvalue())
+            self.assertIn("p/unknownimage", out.getvalue())
+            self.assertIn("vision=p/unknownimage\n", self.read_conf(tmp))
+
+    def test_set_image_agent_accepts_image_model_silently(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_set(
+                agents.Settings(root=tmp),
+                "vision",
+                "p/model#low",
+                fetch=lambda root: self.make_catalog(),
+                out=out,
+                err=err,
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(err.getvalue(), "")
+            self.assertIn("vision=p/model#low\n", self.read_conf(tmp))
+
+    def test_set_without_catalog_refused_with_reason(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+
+            def unavailable(root):
+                raise agents.CatalogUnavailable("no live catalog and no cache")
+
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_set(
+                agents.Settings(root=tmp),
+                "craft",
+                "p/model",
+                fetch=unavailable,
+                out=out,
+                err=err,
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("no live catalog and no cache", err.getvalue())
+
+            def no_opencode(root):
+                raise agents.OpencodeNotFound(
+                    "opencode not found on PATH or at ~/.opencode/bin/opencode"
+                )
+
+            err = io.StringIO()
+            rc = agents.cmd_set(
+                agents.Settings(root=tmp),
+                "craft",
+                "p/model",
+                fetch=no_opencode,
+                out=io.StringIO(),
+                err=err,
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("opencode not found", err.getvalue())
+
+    def test_set_reports_stale_catalog(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            catalog = self.make_catalog()
+            catalog.stale = True
+            catalog.fetched_at = 100.0
+            catalog.error = "boom"
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_set(
+                agents.Settings(root=tmp),
+                "craft",
+                "p/model",
+                fetch=lambda root: catalog,
+                out=out,
+                err=err,
+            )
+            self.assertEqual(rc, 0)
+            self.assertIn("stale", err.getvalue())
+
+    def test_disable_adds_agent_to_disabled_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "craft=p/model\ndisabled=vision\n")
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_disable(
+                agents.Settings(root=tmp), "craft", out=out, err=err
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertIn("craft", out.getvalue())
+            self.assertIn("off", out.getvalue())
+            self.assertIn("disabled=vision,craft\n", self.read_conf(tmp))
+
+    def test_enable_removes_agent_from_disabled_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "vision=p/model\ndisabled=craft,vision\n")
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_enable(
+                agents.Settings(root=tmp), "vision", out=out, err=err
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertIn("vision", out.getvalue())
+            self.assertIn("on", out.getvalue())
+            self.assertIn("disabled=craft\n", self.read_conf(tmp))
+
+    def test_enable_already_on_is_harmless(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "craft=p/model\n")
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_enable(
+                agents.Settings(root=tmp), "craft", out=out, err=err
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertIn("on", out.getvalue())
+            self.assertIn("craft=p/model\n", self.read_conf(tmp))
+
+    def test_disable_already_off_is_harmless(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "disabled=craft\n")
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_disable(
+                agents.Settings(root=tmp), "craft", out=out, err=err
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertIn("off", out.getvalue())
+            self.assertIn("disabled=craft\n", self.read_conf(tmp))
+
+    def test_enable_and_disable_create_config_from_example(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_disable(
+                agents.Settings(root=tmp), "craft", out=out, err=err
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            text = self.read_conf(tmp)
+            self.assertTrue(text.startswith("# template\n"))
+            self.assertIn("disabled=craft\n", text)
+
+    def test_enable_and_disable_unknown_agent_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "disabled=\n")
+            for command in [agents.cmd_enable, agents.cmd_disable]:
+                with self.subTest(command=command.__name__):
+                    out, err = io.StringIO(), io.StringIO()
+                    rc = command(
+                        agents.Settings(root=tmp), "ghost", out=out, err=err
+                    )
+                    self.assertEqual(rc, 1)
+                    self.assertIn("unknown agent", err.getvalue())
+                    self.assertEqual(out.getvalue(), "")
+
+    def test_missing_arguments_exit_with_error_naming_them(self):
+        cases = [
+            (["set"], "agent"),
+            (["set", "craft"], "model"),
+            (["enable"], "agent"),
+            (["disable"], "agent"),
+        ]
+        for argv, name in cases:
+            with self.subTest(argv=argv):
+                err = io.StringIO()
+                with redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+                    agents.main(argv)
+                self.assertNotEqual(caught.exception.code, 0)
+                self.assertIn(name, err.getvalue())
+
+    def test_new_commands_accept_config_dir(self):
+        parser = agents.build_parser()
+        first = parser.parse_args(["--config-dir", "/x", "set", "craft", "p/m"])
+        self.assertEqual(first.config_dir, "/x")
+        self.assertEqual((first.command, first.agent, first.model), ("set", "craft", "p/m"))
+        second = parser.parse_args(["disable", "vision", "--config-dir", "/y"])
+        self.assertEqual(second.config_dir, "/y")
+        self.assertEqual((second.command, second.agent), ("disable", "vision"))
+        third = parser.parse_args(["enable", "doubt"])
+        self.assertEqual(third.command, "enable")
+        self.assertEqual(third.agent, "doubt")
 
 
 if __name__ == "__main__":
