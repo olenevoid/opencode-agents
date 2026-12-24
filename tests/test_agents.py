@@ -1895,6 +1895,85 @@ class InteractiveLoopTests(unittest.TestCase):
 
 
 class InstallerTests(unittest.TestCase):
+    def run_launcher_functions(self, home, path_entries):
+        env = dict(os.environ, HOME=home)
+        env["PATH"] = os.pathsep.join(path_entries)
+        script = (
+            'source "$1"\n'
+            "install_local_launcher\n"
+            'verify_launcher "$HOME/.local/bin/opencode-agents"\n'
+        )
+        return subprocess.run(
+            ["bash", "-c", script, "bash", os.path.join(REPO_ROOT, "install.sh")],
+            cwd=home,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+
+    def test_launcher_warns_when_earlier_path_entry_shadows_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = os.path.join(tmp, "home")
+            old_dir = os.path.join(tmp, "oldbin")
+            new_dir = os.path.join(home, ".local", "bin")
+            os.makedirs(home)
+            os.makedirs(old_dir)
+            old = os.path.join(old_dir, "opencode-agents")
+            write_file(old, "#!/bin/bash\necho old\n")
+            os.chmod(old, 0o755)
+            target = os.path.join(new_dir, "opencode-agents")
+            proc = self.run_launcher_functions(
+                home, [old_dir, new_dir, "/usr/bin", "/bin"]
+            )
+            output = proc.stdout + proc.stderr
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertTrue(os.path.isfile(target))
+            self.assertIn(
+                f"Warning: installed {target}, but {old} comes first on the "
+                "PATH and shadows the new launcher.",
+                proc.stderr,
+            )
+            self.assertIn(
+                f"Remove or rename {old}, or put {new_dir} first in the PATH.",
+                proc.stderr,
+            )
+            self.assertNotIn("Verified", output)
+
+    def test_launcher_verified_when_found_is_installed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = os.path.join(tmp, "home")
+            new_dir = os.path.join(home, ".local", "bin")
+            os.makedirs(home)
+            target = os.path.join(new_dir, "opencode-agents")
+            proc = self.run_launcher_functions(home, [new_dir, "/usr/bin", "/bin"])
+            output = proc.stdout + proc.stderr
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn(f"Verified: opencode-agents -> {target}", proc.stdout)
+            self.assertNotIn("Warning", output)
+
+    def test_launcher_compares_real_paths(self):
+        for label in ("symlink", "dotdot"):
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                home = os.path.join(tmp, "home")
+                new_dir = os.path.join(home, ".local", "bin")
+                os.makedirs(new_dir)
+                if label == "symlink":
+                    alias = os.path.join(tmp, "alias")
+                    os.symlink(new_dir, alias)
+                    path_dir = alias
+                else:
+                    os.makedirs(os.path.join(tmp, "sub"))
+                    path_dir = os.path.join(tmp, "sub", "..", "home", ".local", "bin")
+                proc = self.run_launcher_functions(
+                    home, [path_dir, "/usr/bin", "/bin"]
+                )
+                output = proc.stdout + proc.stderr
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertIn("Verified: opencode-agents ->", proc.stdout)
+                self.assertNotIn("Warning", output)
+
     def test_installer_uses_python3_without_executable_bit(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name in ("install.sh", "agents.py"):

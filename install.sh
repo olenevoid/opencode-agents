@@ -5,17 +5,19 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONF_FILE="${SCRIPT_DIR}/agents.conf"
 LAUNCHER_MARK="# installed by opencode-agents"
 
-if ! command -v python3 >/dev/null 2>&1; then
-    echo "Error: python3 is required." >&2
-    exit 1
-fi
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "Error: python3 is required." >&2
+        exit 1
+    fi
 
-if [ ! -f "$CONF_FILE" ]; then
-    echo "Creating agents.conf from agents.example..."
-    cp "${SCRIPT_DIR}/agents.example" "$CONF_FILE"
-fi
+    if [ ! -f "$CONF_FILE" ]; then
+        echo "Creating agents.conf from agents.example..."
+        cp "${SCRIPT_DIR}/agents.example" "$CONF_FILE"
+    fi
 
-python3 "${SCRIPT_DIR}/agents.py" deploy "$@"
+    python3 "${SCRIPT_DIR}/agents.py" deploy "$@"
+fi
 
 launcher_content() {
     local agents_py quoted
@@ -113,7 +115,7 @@ add_launcher() {
         return 0
     fi
 
-    local answer system=0 dir target found
+    local answer system=0 dir target
     if ! read -r -p "Add the opencode-agents command to your PATH? [y/N] " answer; then
         answer=""
     fi
@@ -150,13 +152,32 @@ add_launcher() {
 
     ensure_path "$dir" || return 1
 
-    found="$(bash -lc 'command -v opencode-agents' 2>/dev/null || true)"
-    if [ -n "$found" ]; then
-        echo "Verified: opencode-agents -> $found"
-    else
-        echo "Could not find opencode-agents in a login shell yet."
-    fi
+    verify_launcher "$target"
     echo "The launcher points at this clone: rerun install.sh after moving it."
 }
 
-add_launcher
+real_path() {
+    python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"
+}
+
+verify_launcher() {
+    local target="$1" found found_real target_real target_dir
+    found="$(bash -lc 'command -v opencode-agents' 2>/dev/null || true)"
+    if [ -z "$found" ]; then
+        echo "Could not find opencode-agents in a login shell yet."
+        return 0
+    fi
+    found_real="$(real_path "$found")"
+    target_real="$(real_path "$target")"
+    if [ "$found_real" = "$target_real" ]; then
+        echo "Verified: opencode-agents -> $found"
+        return 0
+    fi
+    target_dir="${target%/*}"
+    echo "Warning: installed $target, but $found comes first on the PATH and shadows the new launcher." >&2
+    echo "Remove or rename $found, or put $target_dir first in the PATH." >&2
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    add_launcher
+fi
