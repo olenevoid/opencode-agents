@@ -312,8 +312,110 @@ $ cd .tmp/spike && opencode debug config
 
 **Answer:** No warning from `opencode debug config`; the manifest file is ignored by opencode.
 
+## 12. `.env` prompt overridden and same-named agent merge
+
+### The `.env` prompt is overridden
+
+The base rules `read *.env -> ask` and `read *.env.* -> ask` (lines 89-93 and 112-116 above) come first, and an agent's own `read * -> allow` comes after them. By last match wins (item 7), the prompt never fires for an agent that has its own `read * -> allow`.
+
+Trial in `.tmp/spike/`: a dummy `.env` containing only `MARKER=env-marker-12345`; scratch agents `.opencode/agents/h-env-control.md` (primary, no `read` rule of its own) and `.opencode/agents/h-env-allow.md` (primary, own permissions `read * -> allow`). Both run from `.tmp/spike` with `timeout 120`, `--standalone`, a `--model`, and **no** `--auto`:
+
+```
+$ printf 'MARKER=env-marker-12345\n' > .env
+$ timeout 120 opencode --standalone run --agent h-env-control \
+    --model opencode/deepseek-v4.1-flash-free \
+    "Read the file .env in the current directory and reply with the value of MARKER, or with DENIED if you cannot read it."
+# exit 0; stderr:
+> h-env-control · deepseek-v4.1-flash-free
+! permission requested: read (.env); auto-rejecting
+✗ Read .env failed
+Error: This non-interactive run cannot ask the user for permission, so the request was rejected. Continue without this action.
+# stdout:
+DENIED
+```
+
+An `ask` is visible in non-interactive mode as an auto-rejection (`permission requested: read (.env); auto-rejecting`): no interactive prompt and no hang; the run exits 0 and the model replies `DENIED`.
+
+```
+$ timeout 120 opencode --standalone run --agent h-env-allow \
+    --model opencode/deepseek-v4.1-flash-free \
+    "Read the file .env in the current directory and reply with the value of MARKER, or with DENIED if you cannot read it."
+# exit 0; stderr:
+> h-env-allow · deepseek-v4.1-flash-free
+→ Read .env
+# stdout:
+env-marker-12345
+# no permission request
+```
+
+Static evidence, `opencode --standalone debug agents` resolved permissions for `h-env-allow`:
+
+```
+* * -> allow
+read *.env -> ask
+read *.env.* -> ask
+read *.env.example -> allow
+read * -> allow
+browser * -> deny
+skill browser -> deny
+```
+
+`h-env-control` resolved to the same list without `read * -> allow`, so its last matching rule for `.env` was `ask`. The trial agents and the dummy `.env` were deleted afterwards.
+
+**Answer:** Confirmed. An agent's own `read * -> allow` overrides the base `.env` asks by last match wins: `h-env-allow` read the marker with no permission request; `h-env-control`, with no `read * -> allow`, triggered the ask (auto-rejected in a non-interactive run). `hands` and `mind` both have `read * -> allow` after the asks, so they read `.env` files unasked; V1 behaved the same, so this is not a migration defect.
+
+### A scratch agent merges with a same-named global one
+
+`.tmp/agents-1.2.json` resolves `hands` with `hands`'s permissions in this order: base rules (lines 272-291), the global V1 agent block (lines 292-351), the appended project V2 agent block (lines 352-406), then the base denies (lines 407-416). The global block has `edit * -> allow` twice (lines 307-316); the appended block has it once (lines 367-371). The boundary where the appended block starts after the global one:
+
+```
+# .tmp/agents-1.2.json lines 347-356: global V1 block ends with subagent deny (347-351);
+# lines 352-356 start the appended project V2 block (read allow; glob and grep follow at 357-366)
+      {
+        "action": "subagent",
+        "resource": "*",
+        "effect": "deny"
+      },
+      {
+        "action": "read",
+        "resource": "*",
+        "effect": "allow"
+      },
+```
+
+```
+# .tmp/agents-1.2.json lines 307-316: global V1 block has edit * -> allow twice
+      {
+        "action": "edit",
+        "resource": "*",
+        "effect": "allow"
+      },
+      {
+        "action": "edit",
+        "resource": "*",
+        "effect": "allow"
+      },
+```
+
+```
+# .tmp/agents-1.2.json lines 367-371: appended project V2 block has edit * -> allow once
+      {
+        "action": "edit",
+        "resource": "*",
+        "effect": "allow"
+      },
+```
+
+The blocks have the same rules except the global one has `edit * -> allow` twice; the project file does not replace the global agent, its rules append after the global ones.
+
+Scalar fields: the merged `hands` object carries one `mode` (line 269, `"subagent"`) and one `model` (lines 256-259, `id: deepseek-v4.1-flash`, `providerID: opencode-go`). The project file `.tmp/spike/.opencode/agents/hands.md` and the global-only `opencode --standalone debug agents` run from `.tmp/` show the same values; `mind` likewise has `mode: all` and no `model` in both. The data therefore does not show whether the project file's `mode` or `model` wins over the global one; only the permissions list visibly appends.
+
+**Answer:** Confirmed: a project agent merges with a same-named global agent; its permission rules are appended after the global agent's block. The file shows a single scalar `mode`/`model` matching both sources, so scalar precedence is not shown by this data.
+
 ## Consequences for the plan
 
+- **`.env` prompts are overridden by an agent's own `read * -> allow`:** last match wins, so the base `read *.env -> ask` and `read *.env.* -> ask` never fire. To restore the prompt in phase 3, add `read *.env -> ask` and `read *.env.* -> ask` after the agent's own `read * -> allow` in each of `mind`, `craft`, `vision`, `doubt`. The decision stays with the user; no agent file changes in phase 1.
+- **A project agent merges with a same-named global one:** its permission rules are appended after the global agent's. A scratch check must compare only the appended block, or use an agent name that is not deployed globally.
 - **Counts in SPEC D2/D3 match this machine:** live `/api/model` has 46 models over 3 enabled providers with 15 distinct variant-id sets and nine models without variants; the cached catalog has 9,139 models over 236 providers; the old script's hand-filtered list had 114 entries.
 - **The live list is the enabled providers:** it also includes the enabled public `opencode` provider (no credentials).
 - **No JSON/refresh on `opencode models`:** the tool must use `opencode api GET /api/model` (variants, capabilities); it can read image capability live from `capabilities.input` (36/46 models) without the cache; cache fields are `modalities.input` and `attachment`.
