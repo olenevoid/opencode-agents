@@ -1,6 +1,8 @@
 import io
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -413,6 +415,37 @@ class CliTests(unittest.TestCase):
 
         default = parser.parse_args(["list"])
         self.assertIsNone(default.config_dir)
+
+    def test_paths_are_relative_to_repo_root_not_cwd(self):
+        self.assertEqual(agents.Settings().root, REPO_ROOT)
+        self.assertEqual(
+            agents.cache_path(agents.ROOT),
+            os.path.join(REPO_ROOT, ".tmp", "catalog.json"),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = subprocess.run(
+                [sys.executable, os.path.join(REPO_ROOT, "agents.py"), "list"],
+                cwd=tmp,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("mind", proc.stdout)
+            self.assertFalse(os.path.exists(os.path.join(tmp, "agents.conf")))
+
+    def test_cmd_models_catalog_unavailable_exits_nonzero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def unavailable(root):
+                raise agents.CatalogUnavailable("no catalog")
+
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_models(
+                agents.Settings(root=tmp), fetch=unavailable, out=out, err=err
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("no catalog", err.getvalue())
+            self.assertEqual(out.getvalue(), "")
 
 
 if __name__ == "__main__":
