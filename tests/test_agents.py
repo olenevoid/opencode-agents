@@ -1675,5 +1675,180 @@ class AssignmentWarningTests(unittest.TestCase):
             self.assertIn("craft — on", out.getvalue())
 
 
+class InteractiveLoopTests(unittest.TestCase):
+    def setup_repo(self, tmp, conf="hands=opencode-go/deepseek-v4.1-flash\n"):
+        write_file(
+            os.path.join(tmp, "agents", "hands.md"),
+            "---\nmodel: {{MODEL}}\n---\nbody\n",
+        )
+        write_file(
+            os.path.join(tmp, "agents", "mind.md"),
+            "---\nmode: all\n---\nbody\n",
+        )
+        write_file(
+            os.path.join(tmp, "commands", "start.md"),
+            "---\nagent: mind\n---\nstart body\n",
+        )
+        write_file(os.path.join(tmp, "agents.example"), "# template\n")
+        if conf is not None:
+            write_file(os.path.join(tmp, "agents.conf"), conf)
+
+    def scripted(self, answers, on_empty=None, before_prompt=None):
+        queue = list(answers)
+
+        def read(prompt):
+            if before_prompt is not None:
+                before_prompt(prompt)
+            if not queue:
+                if on_empty is not None:
+                    raise on_empty
+                raise AssertionError("unexpected prompt '{}'".format(prompt))
+            return queue.pop(0)
+
+        return read
+
+    def run_ui(self, tmp, input_fn, config_dir=None):
+        config_dir = config_dir or os.path.join(tmp, "config")
+        out, err = io.StringIO(), io.StringIO()
+        settings = agents.Settings(
+            root=tmp,
+            config_dir=config_dir,
+            config_dir_explicit=True,
+        )
+        fetch = lambda root: agents.parse_catalog(fixture_payload())
+        with mock.patch(
+            "subprocess.run", side_effect=AssertionError("opencode must not run")
+        ) as run_mock:
+            rc = agents.cmd_ui(
+                settings,
+                fetch=fetch,
+                out=out,
+                err=err,
+                input_fn=input_fn,
+            )
+        self.assertEqual(run_mock.call_count, 0)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_eof_at_first_prompt_exits_zero_without_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            rc, out, err = self.run_ui(
+                tmp,
+                input_fn=self.scripted([], on_empty=EOFError()),
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(err, "")
+            self.assertNotIn("Traceback", out)
+            self.assertIn("Mind & Craft — agent settings", out)
+
+    def test_keyboard_interrupt_at_later_prompt_exits_zero_without_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            rc, out, err = self.run_ui(
+                tmp,
+                input_fn=self.scripted(["1"], on_empty=KeyboardInterrupt()),
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(err, "")
+            self.assertNotIn("Traceback", out)
+            self.assertIn("hands — on", out)
+
+    def test_scripted_session_applies_changes_and_deploys_without_opencode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            config_dir = os.path.join(tmp, "config")
+            snapshots = []
+
+            def read_file(path):
+                if not os.path.isfile(path):
+                    return None
+                with open(path, "r", encoding="utf-8", newline="") as handle:
+                    return handle.read()
+
+            def record(prompt):
+                if prompt == "> ":
+                    snapshots.append(
+                        (
+                            read_file(os.path.join(tmp, "agents.conf")),
+                            read_file(
+                                os.path.join(config_dir, "agents", "hands.md")
+                            ),
+                        )
+                    )
+
+            answers = [
+                "1",
+                "1",
+                "opencode-go/deepseek-v4.1-flash",
+                "2",
+                "2",
+                "3",
+                "4",
+                "4",
+                "3",
+                "q",
+            ]
+            rc, out, err = self.run_ui(
+                tmp,
+                input_fn=self.scripted(answers, before_prompt=record),
+                config_dir=config_dir,
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(err, "")
+
+            initial = ("hands=opencode-go/deepseek-v4.1-flash\n", None)
+            after_model = (
+                "hands=opencode-go/deepseek-v4.1-flash-fast\n",
+                "---\nmodel: opencode-go/deepseek-v4.1-flash-fast\n---\nbody\n",
+            )
+            after_effort = (
+                "hands=opencode-go/deepseek-v4.1-flash-fast#high\n",
+                "---\nmodel: opencode-go/deepseek-v4.1-flash-fast#high\n---\nbody\n",
+            )
+            after_off = (
+                "hands=opencode-go/deepseek-v4.1-flash-fast#high\n"
+                "disabled=hands\n",
+                None,
+            )
+            after_on = (
+                "hands=opencode-go/deepseek-v4.1-flash-fast#high\n"
+                "disabled=\n",
+                "---\nmodel: opencode-go/deepseek-v4.1-flash-fast#high\n---\nbody\n",
+            )
+            self.assertEqual(
+                snapshots,
+                [
+                    initial,
+                    initial,
+                    after_model,
+                    after_effort,
+                    after_off,
+                    after_on,
+                    after_on,
+                ],
+            )
+
+            summaries = [
+                "hands -> opencode-go/deepseek-v4.1-flash-fast\n"
+                "mind -> default\n"
+                "start -> mind\n",
+                "hands -> opencode-go/deepseek-v4.1-flash-fast#high\n"
+                "mind -> default\n"
+                "start -> mind\n",
+                "hands -> off\n"
+                "mind -> default\n"
+                "start -> mind\n",
+                "hands -> opencode-go/deepseek-v4.1-flash-fast#high\n"
+                "mind -> default\n"
+                "start -> mind\n",
+            ]
+            blocks = out.split("Applied.\n")
+            self.assertEqual(len(blocks), 5)
+            for block, summary in zip(blocks[1:], summaries):
+                self.assertTrue(block.startswith(summary), block[:200])
+            self.assertNotIn("Reloaded", out)
+            self.assertNotIn("opencode reload", out)
+
+
 if __name__ == "__main__":
     unittest.main()
