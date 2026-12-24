@@ -7,7 +7,7 @@ Status: all four phases are implemented and reviewed. Nothing is pushed. The use
 | 1. V2 facts and migration | 2 | `docs/tasks/phase-01.md` | [x] |
 | 2. Settings tool | 4 | `docs/tasks/phase-02.md` | [x] |
 | 3. Agents, prompts, `/start` | 6 | `docs/tasks/phase-03.md` | [x] |
-| 4. READMEs | 1 | `docs/tasks/phase-04.md` | [ ] |
+| 4. READMEs | 1 | `docs/tasks/phase-04.md` | [x] |
 
 Spec: `docs/SPEC.md`. Verified facts: `docs/v2-facts.md`.
 
