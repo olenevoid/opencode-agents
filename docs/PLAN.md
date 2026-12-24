@@ -1,0 +1,41 @@
+# Plan
+
+Status: in progress. Implementation started on the user's explicit "implement".
+
+| Phase | Tasks | File | Done |
+|---|---|---|---|
+| 1. V2 facts and migration | 2 | `docs/tasks/phase-01.md` | [ ] |
+| 2. Settings tool | 4 | `docs/tasks/phase-02.md` | [ ] |
+| 3. Agents, prompts, `/start` | 5 | `docs/tasks/phase-03.md` | [ ] |
+| 4. READMEs | 1 | `docs/tasks/phase-04.md` | [ ] |
+
+Spec: `docs/SPEC.md`. Verified facts: `docs/v2-facts.md`.
+
+## Order and why
+
+1. Phase 1 turns assumptions into evidence (`docs/v2-facts.md`) and makes both agent files valid V2. After it, the repo is correct even if we stop there.
+2. Phase 2 replaces `set-models.sh` with `agents.py`.
+3. Phase 3 adds the agents and rewrites the prompts against the finished tool.
+4. Phase 4 documents the final state in English and Russian.
+
+## Names
+
+The final set is `mind`, `craft`, `vision`, `doubt`. The worker is still named `hands` throughout phases 1 and 2, because that is the name of the deployed agent and of `agents/hands.md`. It is renamed in task 3.3.
+
+## Ground rules for every task
+
+- **Never write to the live `~/.config/opencode/`** (D13). Experiments and checks run in a scratch project under `.tmp/`; opencode reads that project's `.opencode/` (it has no `--config-dir` flag).
+- **Run opencode against the scratch project with `opencode --standalone ...` from inside it.** Without `--standalone`, commands attach to the background service, which is pinned to the home directory and ignores the scratch project.
+- **`opencode` may not be on the PATH.** Then use `$HOME/.opencode/bin/opencode`.
+- **Never print or store the user's opencode configuration.** It may contain credentials. Inspect agents through `opencode debug agents`, and only look for the keys a task names.
+- Scratch files go in `.tmp/`. Leave the scratch project in place between tasks: later tasks reuse it.
+- Read `docs/SPEC.md`, `docs/v2-facts.md` and your own task before starting.
+- V2 docs are at https://opencode.ai/v2/docs/agents, `/models`, `/migrate-v1`, `/config`, `/permissions`. Where they disagree with `docs/v2-facts.md`, the recorded behavior of v2.2.0 wins.
+- Tests, from phase 2 on: `python3 -m unittest discover -s tests -t .`
+
+## After the last task
+
+The user deploys for real:
+
+1. Run `./agents.py`, assign models to `craft`, `vision` and `doubt`, and check the screens. Each deploy reloads opencode, so a running session picks up the new agents at its next step.
+2. Delete `~/.config/opencode/agents/hands.md`. The old tool deployed it, so the new tool never removes it.
