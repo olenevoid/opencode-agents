@@ -25,7 +25,7 @@ The final set is `mind`, `craft`, `vision`, `doubt`. The worker is still named `
 ## Ground rules for every task
 
 - **Never write to the live `~/.config/opencode/`** (D13). Experiments and checks run in a scratch project under `.tmp/`; opencode reads that project's `.opencode/` (it has no `--config-dir` flag).
-- **Run opencode against the scratch project with `opencode --standalone ...` from inside it.** Without `--standalone`, commands attach to the background service, which is pinned to the home directory and ignores the scratch project.
+- **Run opencode against the scratch project with `opencode --standalone ...` from inside it.** Without `--standalone`, commands attach to the background service, which is pinned to the home directory and keeps its loaded agent files until `opencode reload`, so scratch changes need `--standalone` to be seen at once.
 - **`opencode` may not be on the PATH.** Then use `$HOME/.opencode/bin/opencode`.
 - **Never print or store the user's opencode configuration.** It may contain credentials. Inspect agents through `opencode debug agents`, and only look for the keys a task names.
 - Scratch files go in `.tmp/`. Leave the scratch project in place between tasks: later tasks reuse it.
@@ -37,5 +37,5 @@ The final set is `mind`, `craft`, `vision`, `doubt`. The worker is still named `
 
 The user deploys for real:
 
-1. Run `./agents.py`, assign models to `craft`, `vision` and `doubt`, and check the screens. Each deploy reloads opencode, so a running session picks up the new agents at its next step.
+1. Run `./agents.py`, assign models to `craft`, `vision` and `doubt`, and check the screens. Each deploy reloads opencode, so a new session sees the new agents after the reload; an open session was not tested and should be reopened.
 2. Delete `~/.config/opencode/agents/hands.md`. The old tool deployed it, so the new tool never removes it.
