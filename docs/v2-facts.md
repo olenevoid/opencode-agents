@@ -37,7 +37,7 @@ zai-coding-plan/glm-5.4
 
 ```
 $ opencode api GET /api/model
-{"location":{"directory":"/home/olenevoid"},"data":[
+{"location":{"directory":"/home/user"},"data":[
   {"id":"subq-savant-1.5","modelID":"subq-savant-1.5","providerID":"opencode-go",
    "name":"SubQ Savant 1.5","type":"chat","status":"beta","enabled":true,
    "capabilities":{"tools":true,"input":["text","image","pdf"],"output":["text"],"temperature":false},
