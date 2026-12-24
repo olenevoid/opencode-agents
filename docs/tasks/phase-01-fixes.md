@@ -5,7 +5,7 @@ From the phase review of `573b3e4..40f8944`. Read first: `docs/v2-facts.md`, `do
 The migration is correct. `agents/hands.md` and `agents/mind.md` are not touched by these fixes.
 
 - [x] F1 Rewrite "Consequences for the plan" against the SPEC as committed
-- [ ] F2 Record two permission facts that phase 3 depends on
+- [x] F2 Record two permission facts that phase 3 depends on
 - [ ] F3 Correct two claims in `docs/PLAN.md` about reload
 
 ## F1 Consequences vs. SPEC
