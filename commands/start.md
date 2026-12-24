@@ -3,7 +3,7 @@ description: Initialize a project for mind
 agent: mind
 ---
 
-Create the optional coordination structure in the current directory (skip any step that doesn't apply). This is scaffolding only: write no project code.
+Create the optional coordination structure in the current directory. This is scaffolding only: write no project code. Skip only a step whose condition is not met or a file that already exists.
 
 1. Create `docs/` with `tasks/` as its only subdirectory.
 2. Create `docs/SPEC.md` with the header "# Specification" and a placeholder section.
@@ -12,7 +12,7 @@ Create the optional coordination structure in the current directory (skip any st
    - `# Project Info` — Tech stack, Build command, Test command, Lint command.
    - `# Workflow`:
      ```
-     Discuss first. No code changes until I explicitly say to implement. A question, an idea or a bug report gets an answer and a plan, never a patch.
+     Discuss first. No code changes until I explicitly say to implement. A question, an idea or a bug report gets an answer and a plan, never a patch. A "yes" or "go ahead" to a change you just proposed counts as a go, for that change only.
 
      When `mind` is available, implementation starts only on an explicit go. `mind` works through the task files in `docs/tasks/` one task at a time, each task implemented and reviewed by separate `craft` workers, and each finished phase reviewed by `doubt`.
 
@@ -37,7 +37,9 @@ Create the optional coordination structure in the current directory (skip any st
    ```
    The line lists agent names separated by commas. `mind` never spawns an agent on it. If no, add nothing.
 
-Do not overwrite existing files.
+Steps 4 and 5, and any later edit to `AGENTS.md`, write outside `docs/`. Write them yourself if your permissions allow. Otherwise hand all pending root writes to one `craft` worker in a single job, with the full content of every file to create or edit in the prompt; tell it this is scaffolding only, no project code. Never report such a step as done when the file is not there: say which files are missing.
+
+Do not overwrite existing files: add a missing section without rewriting the rest.
 
 After scaffolding, explain the next steps:
 - This `docs/` structure is optional — `mind` works fine without it for ad-hoc tasks.
