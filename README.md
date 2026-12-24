@@ -1,100 +1,186 @@
-# Mind & Hands for OpenCode
+English | [Русский](README.ru.md)
 
-A two-agent setup for OpenCode: `mind` (the planning and review brain) orchestrates `hands` (the hands-on worker) through an implement → review-and-fix loop — one task at a time, fresh context every step.
+# Mind & Craft for OpenCode
+
+mind plans, craft builds, vision sees, doubt questions.
 
 ## The idea
 
-- **`mind`** — plans, architects, makes decisions, breaks work into tasks, and runs phase reviews. It never edits source code; its only writes are `docs/*`. It uses whatever model you select in opencode.
-- **`hands`** — a subagent that does all the code work: implements one task, or reviews-and-fixes one change, runs the tests, and commits reviewed work. Fresh context per job, with its own (typically faster/cheaper) model.
+- **`mind`** — the planning and review brain: plans, decides, writes task files and orchestrates workers. It writes only under `docs/` and uses the model picked in opencode.
+- **`craft`** — the engineering worker: implements one task, or reviews-and-fixes one change in a fresh context, runs the tests, and commits reviewed work. It never pushes.
+- **`vision`** — the image analyst: takes image paths and a question, and reports what is in the image, spatial facts, findings and limits. It changes nothing.
+- **`doubt`** — the phase reviewer: reviews a finished phase in a fresh context against the spec, writes fix tasks to `docs/tasks/<phase>-fixes.md`, and never fixes the work itself.
 
-## Quick Start
+### Known limits
 
-1. **Clone** the repo to a standalone directory:
+- The agents read `.env` files without a prompt today, because their own `read *` allow rule overrides opencode's built-in ask.
+- The "read-only git" shell patterns in `mind` and `doubt` also admit git's `--output` option, so a shell write is possible through them.
+- Both are open decisions for the maintainer.
+
+## Quick start
+
+Needs OpenCode V2 and Python 3.8+. The tool finds `opencode` on the PATH or at `~/.opencode/bin/opencode`.
+
+1. Clone the repo:
    ```bash
-   git clone <repo-url> ~/mind-hands
-   cd ~/mind-hands
+   git clone <repo-url> opencode-agents
+   cd opencode-agents
    ```
+2. Run `./install.sh`. It creates `agents.conf` from `agents.example`, runs the first deploy (initially `mind` and `/start`), and offers the `opencode-agents` launcher. It asks:
+   - `Add the opencode-agents command to your PATH? [y/N]`
+   - `Install for every user in /usr/local/bin (uses sudo)? [y/N]`
 
-2. **Install**:
-   ```bash
-   ./install.sh
-   ```
-   Deploys agents and commands to `~/.config/opencode/`.
+   The default is `~/.local/bin`, no sudo. `/usr/local/bin` is opt-in and uses sudo. If the target directory is not on the PATH, the installer adds a line to `~/.profile`; open a new terminal to use the command.
+3. Run `./agents.py` and assign models (and effort) to `craft`, `vision` and `doubt`. `vision` needs a model that accepts images.
+4. In any project, run `/start` in opencode to scaffold `docs/` and `AGENTS.md`, then talk to `mind`.
 
-3. **In any project**, optionally run `/start` to scaffold the `docs/` structure and a `.tmp/` scratch dir.
+## The loop and the gate
 
-4. **Talk to `mind`** (select it with Tab): "implement the next phase".
+`mind` works through the task files in `docs/tasks/`, one task at a time:
+1. **Implement** — spawn `craft` with exactly one task; it implements and does not commit.
+2. **Review-and-fix** — spawn a fresh `craft` to review the change, fix real problems, run the tests, and commit the task's work (conventional message, never push).
+3. **Fix / repeat** — more passes if problems remain; implement and review are always separate workers.
+4. **Check off** — mark the task done in the task file and move to the next unchecked task.
 
-## How it works
+When every task in a phase is done, `mind` spawns `doubt` for a phase review. A clean phase gets "no fixes needed" and no file; otherwise the fix tasks in `docs/tasks/<phase>-fixes.md` go through the same loop. For UI, layout and 3D work, `mind` sends screenshots to `vision` before checking a task off.
 
-### Division of labor
+On OpenCode v2.2.0 a subagent cannot spawn another (limit 1), and built-in `general` has `subagent` denied. `craft`, `vision` and `doubt` are subagents, so the hierarchy stays two levels deep.
 
-| | `mind` | `hands` |
-|---|---|---|
-| Mode | all (primary + invokable) | subagent only |
-| Jobs | plan, architecture, decisions, orchestration, phase review | implement + review-and-fix per task |
-| Writes | `docs/*` only | full codebase |
-| Model | your selected opencode model | assigned via the model CLI |
+### The gate
 
-### The development loop
+No code changes start without an explicit go: "implement", "go ahead", "do it", "start the loop", "next task", "next phase". A question, an idea, a bug report or a review request is not a go; `mind` answers in text or proposes a plan or task files and stops. A small fix may skip the task file, never the go. Not sure it was a go? It wasn't. A "yes" or "go ahead" to a change just proposed is a go for that change only. This binds every subagent that can change files (`craft`, `general`), not only the loop.
 
-Per task, run by `mind`:
-1. **Implement** — spawn `hands` with exactly one task (no commit).
-2. **Review-and-fix** — spawn a fresh `hands` to review that change, fix real problems directly, run the tests, and **commit** the task's work when solid.
-3. **Fix / repeat** — more fix passes if the review finds real problems.
-4. **Check off** — `mind` marks the task done in the task file and moves on.
+`/start` writes this gate into the project's `AGENTS.md` under `# Workflow`, so it applies in every project through `/start`.
 
-Hard rules: one task per subagent, implement and review always separate, commits only at the review step. The task file is the ledger — every finished task is committed and checked off, so any run is resumable.
+## The settings tool
 
-### Phase review
-
-After all tasks in a phase are done, `mind` spawns a **fresh `mind`** (clean, uncontaminated context) to review the phase: it reads the diffs, runs the tests, judges spec compliance, correctness, quality, and safety — and **never fixes anything**. Its output is a new task file, `docs/tasks/phase-XX-fixes.md`, with fix tasks that then go through the normal per-task loop with `hands`. A clean phase produces "no fixes needed" and no file.
-
-### Recursion
-
-`hands` cannot spawn subagents (denied, plus opencode's `subagent_depth` default of 1). A spawned `mind` (phase reviewer) can't either. Hierarchy stays strictly two levels.
-
-## Model CLI
-
-```bash
-./set-models.sh               # interactive picker
-./set-models.sh hands flash   # substring search → applied if unique
-./set-models.sh list          # assignments + available models
-```
-
-- Searches case-insensitively across **opencode-go**, **opencode free-tier**, and **z.ai** models (`zai`, `zai-coding-plan`).
-- 1 match → applied; N matches → numbered menu; 0 matches → suggestions.
-- `mind` always uses the model selected in opencode, so `./set-models.sh mind ...` is a no-op.
-- Restart opencode after any change.
-
-## Permissions & behavior
-
-- **mind**: read/glob/grep; writes only under `docs/*`; bash limited to read-only git, test commands, and `date`; may spawn `hands`, fresh `mind`, `explore`, `general`.
-- **hands**: full read/write/edit/bash with `git push*` denied; no task tool; no questions.
-- Both: `external_directory: deny` (scratch files go to the in-repo `.tmp/`), `question` denied (clarifying questions are plain text), English by default, optional peak-hours pause via the project's `AGENTS.md` (`# Peak Hours` section; empty by default, `/start` offers to set it up).
-
-## Optional docs structure
+`./agents.py --help`:
 
 ```
-docs/
-├── SPEC.md                    # Requirements / acceptance criteria
-├── PLAN.md                    # Phased plan
-├── tasks/
-│   ├── phase-01.md            # Task checklist per phase
-│   └── phase-01-fixes.md      # Fix tasks produced by a phase review
-└── reviews/
-    └── phase-01.md            # Review records
+usage: agents.py [-h] [--config-dir CONFIG_DIR]
+                 {models,list,set,enable,disable,deploy} ...
+
+Configure models and effort for this repo's OpenCode agents.
+
+positional arguments:
+  {models,list,set,enable,disable,deploy}
+    models              show the live model catalog
+    list                show agents with state, model and effort
+    set                 assign a model and effort to an agent
+    enable              enable an agent
+    disable             disable an agent
+    deploy              write agents and commands to the opencode config dir
+
+options:
+  -h, --help            show this help message and exit
+  --config-dir CONFIG_DIR
+                        opencode config directory (default:
+                        ~/.config/opencode)
 ```
+
+`./agents.py list` (models shown as `provider/model` in this README):
+
+```
+craft   on   provider/model  effort: default
+doubt   on   (no model)  effort: -
+mind    on   uses the model picked in opencode  effort: -
+vision  on   (no model)  effort: -  needs image
+```
+
+Main screen:
+
+```
+Mind & Craft — agent settings
+
+  1) craft   on   provider/model  effort: default
+  2) doubt   on   (no model)  effort: -
+  3) mind    on   uses the model picked in opencode  effort: -
+  4) vision  on   (no model)  effort: -
+
+  r) refresh models   46 models · 3 providers · fetched just now
+  q) quit
+```
+
+One agent screen (`vision`):
+
+```
+vision — on
+  model    (none)
+  effort   –
+
+  1) change model
+  2) change effort
+  3) back
+  4) turn off everywhere
+  5) disable in one repo
+```
+
+| Command | Effect |
+|---|---|
+| `./agents.py` | interactive UI |
+| `./agents.py list` | agents with state, model and effort; `needs image` marks an agent that needs an image-capable model |
+| `./agents.py models [filter]` | live catalog: provider, model, variants, image tag |
+| `./agents.py set <agent> <provider/model[#variant]>` | assign model and effort, validated against the catalog |
+| `./agents.py enable <agent>` / `disable <agent>` | turn on or off everywhere |
+| `./agents.py deploy` | write enabled agents and commands to the opencode config dir |
+
+`--config-dir <dir>` works with any command (default `~/.config/opencode`). `set`, `enable` and `disable` only save. `deploy`, or a change in the UI, applies them; the UI saves and deploys at once, prints `Applied.` and then the deploy summary.
+
+A deploy writes an agent when it is enabled and, if assignable, has a model; a command is deployed only while its `agent:` is deployed. The summary uses `-> <model>`, `-> (no model)` and `-> off`:
+
+```
+craft -> provider/model
+doubt -> (no model)
+mind -> default
+vision -> (no model)
+start -> mind
+Reloaded opencode configuration.
+```
+
+On OpenCode v2.2.0 the background service keeps old agent files until `opencode reload`; the tool runs it after every deploy. Standalone sessions read fresh. No restart is needed. With `--config-dir`, nothing is reloaded.
+
+## Disabling
+
+- **Everywhere:** `./agents.py disable <agent>`, or turn it off in the UI. A disabled agent is not deployed; `enable` turns it back on.
+- **In one repo, soft:** add the name to the `Disabled:` line under `# Subagents` in that repo's `AGENTS.md`. `mind` never spawns an agent on that line; if the one it needs is missing, it does without and says so. The UI's "disable in one repo" asks for the path and writes the line:
+
+  ```markdown
+  # Subagents
+
+  Disabled: vision
+  ```
+
+- **In one repo, hard:** the hard switch is `agents.<id>.disabled: true` in that repo's `.opencode/opencode.jsonc`. A globally deployed agent disappears there:
+
+  ```jsonc
+  { "agents": { "vision": { "disabled": true } } }
+  ```
+
+  The UI prints this snippet after writing the soft line.
+
+## Adding your own agent
+
+Put a file in `agents/`; the agent is named by its filename. Two markers in a template:
+
+- `model: {{MODEL}}` on the `model:` line makes the agent assignable: `agents.py` deploys it only when it has a model, and `set`, `enable` and the UI manage it.
+- `model: {{MODEL}}  # needs: image` adds `# needs: image` on that same line: the model must accept images, a model without image input is refused, and `list` shows `needs image`.
+
+## Upgrading from set-models.sh
+
+The old worker was called `hands`. The new tool never removes a file it did not deploy, so delete `~/.config/opencode/agents/hands.md` once by hand. The old `models` file is replaced by `agents.conf` (created from `agents.example`); assign `craft` a model again in `./agents.py`.
 
 ## Files
 
-- `agents/mind.md`, `agents/hands.md` — agent definitions.
+- `agents/mind.md`, `agents/craft.md`, `agents/vision.md`, `agents/doubt.md` — agent definitions.
 - `commands/start.md` — `/start` scaffolding command.
-- `models.example` — tracked template for model assignments.
-- `models` — gitignored, created by `install.sh`, updated by `set-models.sh`.
-- `install.sh` — initial deployment.
-- `set-models.sh` — model picker / CLI + deployer.
+- `agents.py` — settings tool and deployer.
+- `agents.example` — tracked template for settings.
+- `agents.conf` — gitignored, created by `install.sh` or `agents.py`; holds model assignments and the disabled list.
+- `install.sh` — first deploy and the optional `opencode-agents` launcher.
+- `README.md`, `README.ru.md` — this file and its Russian version.
+- `tests/` — unit tests.
+- `docs/` — spec, plan, task files and verification records.
 
-## Legacy
+## Legacy branch
 
 The previous single-agent (`loop`) and multi-agent ("Dark Factory") setups are preserved on the `dark-factory-roles` branch.

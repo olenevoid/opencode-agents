@@ -1,7 +1,7 @@
 # Agent settings for this repo.
 #
-# The settings tool (agents.py) manages the values below; change them in its
-# menu or with its commands, not by hand.
+# The settings tool (agents.py) manages the values below; edit the file by hand
+# if you like. The tool warns about a value it cannot validate.
 #
 # Format, one key=value per line:
 #   <agent>=<provider/model>[#variant]
