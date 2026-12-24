@@ -288,6 +288,56 @@ def find_model(catalog: Catalog, provider: str, model_id: str) -> Optional[Model
     return None
 
 
+def warn_invalid_assignments(
+    agents_list: List[Agent],
+    config: Config,
+    err,
+    catalog: Optional[Catalog] = None,
+    from_cache: bool = False,
+) -> List[str]:
+    """Print one warning per assignment that does not hold up; return them.
+
+    Syntax is checked always. A catalog in hand also checks the model and
+    variant; `from_cache` names the cache in the message when that is the source.
+    """
+    warnings = []
+    where = "the cached catalog" if from_cache else "the catalog"
+    for agent in agents_list:
+        if not agent.assignable:
+            continue
+        value = config.assignments.get(agent.name, "").strip()
+        if not value:
+            continue
+        parsed = parse_model_spec(value)
+        if parsed is None:
+            warnings.append(
+                "Warning: {}: '{}' is not a valid model assignment.".format(
+                    agent.name, value
+                )
+            )
+            continue
+        if catalog is None:
+            continue
+        provider, model_id, variant = parsed
+        full = "{}/{}".format(provider, model_id)
+        model = find_model(catalog, provider, model_id)
+        if model is None:
+            warnings.append(
+                "Warning: {}: '{}' is not a valid model assignment: model '{}' is not in {}.".format(
+                    agent.name, value, full, where
+                )
+            )
+        elif variant and variant not in model.variants:
+            warnings.append(
+                "Warning: {}: '{}' is not a valid model assignment: model '{}' has no variant '{}' in {}.".format(
+                    agent.name, value, full, variant, where
+                )
+            )
+    for warning in warnings:
+        print(warning, file=err)
+    return warnings
+
+
 # --- Catalog ---------------------------------------------------------------
 
 
@@ -683,6 +733,9 @@ def cmd_deploy(
     err = sys.stderr if err is None else err
     agents_list, _, config, _ = _load_state(settings)
     _notify_unknown_keys(config, err)
+    warn_invalid_assignments(
+        agents_list, config, err, load_cache(settings.root), from_cache=True
+    )
     config_dir = os.path.expanduser(settings.config_dir)
 
     try:
@@ -739,6 +792,9 @@ def cmd_list(settings: Settings, out=None, err=None) -> int:
     err = sys.stderr if err is None else err
     agents_list, _, config, _ = _load_state(settings)
     _notify_unknown_keys(config, err)
+    warn_invalid_assignments(
+        agents_list, config, err, load_cache(settings.root), from_cache=True
+    )
     for line in render_agent_rows(agents_list, config):
         print(line, file=out)
     return 0
@@ -830,6 +886,9 @@ def cmd_set(
 
     config.assignments[agent.name] = full + ("#" + variant if variant else "")
     save_config(conf_path, config, names)
+    warn_invalid_assignments(
+        agents_list, config, err, catalog, from_cache=catalog.stale
+    )
     index = next(i for i, a in enumerate(agents_list) if a.name == agent_name)
     print(render_agent_rows(agents_list, config)[index], file=out)
     return 0
@@ -849,6 +908,9 @@ def _toggle_disabled(settings, agent_name, disabled, out, err) -> int:
     else:
         config.disabled = [name for name in config.disabled if name != agent_name]
     save_config(conf_path, config, names)
+    warn_invalid_assignments(
+        agents_list, config, err, load_cache(settings.root), from_cache=True
+    )
     index = next(i for i, a in enumerate(agents_list) if a.name == agent_name)
     print(render_agent_rows(agents_list, config)[index], file=out)
     return 0
@@ -1143,6 +1205,9 @@ def _ui_change_model(settings, agent, config, catalog, fetcher, read, out, err):
         return catalog
     catalog = fresh
     current = config.assignments.get(agent.name, "")
+    warn_invalid_assignments(
+        [agent], config, err, catalog, from_cache=bool(catalog and catalog.stale)
+    )
     while True:
         query = read("Filter (Enter lists all): ").strip()
         matches = filter_models(catalog, query)
@@ -1186,6 +1251,9 @@ def _ui_change_effort(settings, agent, config, catalog, fetcher, read, out, err)
         catalog = fresh
     if catalog is None:
         return catalog
+    warn_invalid_assignments(
+        [agent], config, err, catalog, from_cache=bool(catalog and catalog.stale)
+    )
     provider, model_id, current_variant = parsed
     model_part = "{}/{}".format(provider, model_id)
     model = find_model(catalog, provider, model_id)
@@ -1276,6 +1344,13 @@ def _agent_menu(settings, agent_name, catalog, fetcher, read, out, err):
         agent = next((a for a in agents_list if a.name == agent_name), None)
         if agent is None:
             return catalog
+        warn_invalid_assignments(
+            [agent],
+            config,
+            err,
+            catalog,
+            from_cache=bool(catalog and catalog.stale),
+        )
         print("", file=out)
         for line in render_agent_screen(agent, config):
             print(line, file=out)
@@ -1311,6 +1386,13 @@ def cmd_ui(settings: Settings, fetch=None, out=None, err=None, input_fn=None) ->
         catalog = _load_catalog(fetcher, settings.root, err)
         while True:
             agents_list, _, config, _ = _load_state(settings)
+            warn_invalid_assignments(
+                agents_list,
+                config,
+                err,
+                catalog,
+                from_cache=bool(catalog and catalog.stale),
+            )
             for line in render_main_screen(agents_list, config, catalog):
                 print(line, file=out)
             print("", file=out)

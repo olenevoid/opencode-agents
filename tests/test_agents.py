@@ -1502,5 +1502,178 @@ class InteractiveHelperTests(unittest.TestCase):
             self.assertIn("already disabled", out.getvalue())
 
 
+class AssignmentWarningTests(unittest.TestCase):
+    def setup_repo(self, tmp, conf):
+        write_file(
+            os.path.join(tmp, "agents", "craft.md"),
+            "---\nmodel: {{MODEL}}\n---\nbody\n",
+        )
+        write_file(
+            os.path.join(tmp, "agents", "mind.md"),
+            "---\nmode: all\n---\nbody\n",
+        )
+        write_file(os.path.join(tmp, "agents.example"), "# template\n")
+        write_file(os.path.join(tmp, "agents.conf"), conf)
+
+    def test_invalid_syntax_warns_and_still_lists_the_row(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "craft=x-y\n")
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(
+                agents, "fetch_catalog", side_effect=AssertionError("no fetch")
+            ):
+                rc = agents.cmd_list(
+                    agents.Settings(root=tmp), out=out, err=err
+                )
+            self.assertEqual(rc, 0)
+            self.assertIn("craft", out.getvalue())
+            self.assertEqual(
+                err.getvalue().splitlines(),
+                [
+                    "Warning: craft: 'x-y' is not a valid model assignment.",
+                ],
+            )
+
+    def test_unknown_model_against_cached_catalog_names_the_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "craft=opencode-go/no-such#low\n")
+            agents.save_cache(tmp, fixture_payload(), 100.0)
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(
+                agents, "fetch_catalog", side_effect=AssertionError("no fetch")
+            ):
+                rc = agents.cmd_list(
+                    agents.Settings(root=tmp), out=out, err=err
+                )
+            self.assertEqual(rc, 0)
+            self.assertIn("opencode-go/no-such", out.getvalue())
+            self.assertIn("effort: low", out.getvalue())
+            self.assertEqual(
+                err.getvalue().splitlines(),
+                [
+                    "Warning: craft: 'opencode-go/no-such#low' is not a valid model assignment: model 'opencode-go/no-such' is not in the cached catalog."
+                ],
+            )
+
+    def test_unknown_variant_against_cached_catalog_warns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "craft=opencode-go/deepseek-v4.1-flash#hgh\n")
+            agents.save_cache(tmp, fixture_payload(), 100.0)
+            err = io.StringIO()
+            warnings = agents.warn_invalid_assignments(
+                agents.discover_agents(os.path.join(tmp, "agents")),
+                agents.load_config(
+                    os.path.join(tmp, "agents.conf"), ["craft", "mind"]
+                ),
+                err,
+                agents.load_cache(tmp),
+                from_cache=True,
+            )
+            self.assertEqual(len(warnings), 1)
+            self.assertIn("has no variant 'hgh'", warnings[0])
+            self.assertIn("cached catalog", warnings[0])
+            self.assertEqual(err.getvalue(), warnings[0] + "\n")
+
+    def test_valid_assignment_has_no_warning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "craft=opencode-go/deepseek-v4.1-flash#low\n")
+            agents.save_cache(tmp, fixture_payload(), 100.0)
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_list(agents.Settings(root=tmp), out=out, err=err)
+            self.assertEqual(rc, 0)
+            self.assertEqual(err.getvalue(), "")
+            self.assertIn("opencode-go/deepseek-v4.1-flash", out.getvalue())
+
+    def test_deploy_warns_but_still_writes_bad_assignment_without_fetching(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "craft=not-a-model\n")
+            config_dir = os.path.join(tmp, "config")
+            out, err = io.StringIO(), io.StringIO()
+
+            def must_not_run(cmd):
+                raise AssertionError("opencode must not run")
+
+            with mock.patch.object(
+                agents, "fetch_catalog", side_effect=AssertionError("no fetch")
+            ):
+                rc = agents.cmd_deploy(
+                    agents.Settings(
+                        root=tmp,
+                        config_dir=config_dir,
+                        config_dir_explicit=True,
+                    ),
+                    opencode="/fake/opencode",
+                    runner=must_not_run,
+                    out=out,
+                    err=err,
+                )
+            self.assertEqual(rc, 0)
+            with open(
+                os.path.join(config_dir, "agents", "craft.md"),
+                "r",
+                encoding="utf-8",
+            ) as handle:
+                self.assertIn("model: not-a-model", handle.read())
+            self.assertEqual(
+                err.getvalue().splitlines(),
+                [
+                    "Warning: craft: 'not-a-model' is not a valid model assignment.",
+                ],
+            )
+
+    def test_deploy_unknown_model_uses_cached_catalog(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "craft=opencode-go/no-such\n")
+            agents.save_cache(tmp, fixture_payload(), 100.0)
+            config_dir = os.path.join(tmp, "config")
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(
+                agents, "fetch_catalog", side_effect=AssertionError("no fetch")
+            ):
+                rc = agents.cmd_deploy(
+                    agents.Settings(
+                        root=tmp,
+                        config_dir=config_dir,
+                        config_dir_explicit=True,
+                    ),
+                    opencode="/fake/opencode",
+                    runner=lambda cmd: (_ for _ in ()).throw(
+                        AssertionError("opencode must not run")
+                    ),
+                    out=out,
+                    err=err,
+                )
+            self.assertEqual(rc, 0)
+            self.assertIn("not in the cached catalog", err.getvalue())
+            with open(
+                os.path.join(config_dir, "agents", "craft.md"),
+                "r",
+                encoding="utf-8",
+            ) as handle:
+                self.assertIn("model: opencode-go/no-such", handle.read())
+
+    def test_both_ui_screens_report_invalid_assignment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "craft=not-a-model\n")
+            answers = iter(["1", "3", "q"])
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch("subprocess.run", side_effect=AssertionError("no opencode")):
+                rc = agents.cmd_ui(
+                    agents.Settings(
+                        root=tmp,
+                        config_dir=os.path.join(tmp, "config"),
+                        config_dir_explicit=True,
+                    ),
+                    fetch=lambda root: agents.parse_catalog(fixture_payload()),
+                    out=out,
+                    err=err,
+                    input_fn=lambda prompt: next(answers),
+                )
+            self.assertEqual(rc, 0)
+            warning = "Warning: craft: 'not-a-model' is not a valid model assignment."
+            self.assertGreaterEqual(err.getvalue().count(warning), 2)
+            self.assertIn("craft — on", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
