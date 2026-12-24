@@ -1,6 +1,6 @@
 # Specification: opencode-agents v2 upgrade
 
-Status: in progress. Implementation started on the user's explicit "implement".
+Status: the upgrade is implemented. The user deploys it by hand with `./agents.py`. Open decisions are listed in `docs/PLAN.md`.
 
 ## 1. Purpose
 

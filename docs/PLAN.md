@@ -1,6 +1,6 @@
 # Plan
 
-Status: in progress. Implementation started on the user's explicit "implement".
+Status: all four phases are implemented and reviewed. Nothing is pushed. The user deploys by hand, see "After the last task".
 
 | Phase | Tasks | File | Done |
 |---|---|---|---|
@@ -20,9 +20,11 @@ Spec: `docs/SPEC.md`. Verified facts: `docs/v2-facts.md`.
 
 ## Names
 
-The final set is `mind`, `craft`, `vision`, `doubt`. The worker is still named `hands` throughout phases 1 and 2, because that is the name of the deployed agent and of `agents/hands.md`. It is renamed in task 3.3.
+The final set is `mind`, `craft`, `vision`, `doubt`. During the run, the worker kept its old name `hands` through phases 1 and 2, because that was the name of the deployed agent and of `agents/hands.md`. It was renamed in task 3.3.
 
-## Ground rules for every task
+## Ground rules of the run
+
+These rules bound every worker during the upgrade. They are kept as a record.
 
 - **Never write to the live `~/.config/opencode/`** (D13). Experiments and checks run in a scratch project under `.tmp/`; opencode reads that project's `.opencode/` (it has no `--config-dir` flag).
 - **Run opencode against the scratch project with `opencode --standalone ...` from inside it.** Without `--standalone`, commands attach to the background service, which is pinned to the home directory and keeps its loaded agent files until `opencode reload`, so scratch changes need `--standalone` to be seen at once.
@@ -31,7 +33,7 @@ The final set is `mind`, `craft`, `vision`, `doubt`. The worker is still named `
 - Scratch files go in `.tmp/`. Leave the scratch project in place between tasks: later tasks reuse it.
 - Read `docs/SPEC.md`, `docs/v2-facts.md` and your own task before starting.
 - V2 docs are at https://opencode.ai/v2/docs/agents, `/models`, `/migrate-v1`, `/config`, `/permissions`. Where they disagree with `docs/v2-facts.md`, the recorded behavior of v2.2.0 wins.
-- **A scratch agent merges with a same-named global one** (`docs/v2-facts.md` item 12): its rules are appended after the global rules. A scratch check compares only the appended block, or uses an agent name that is not deployed globally. Today `mind` and `hands` are deployed globally.
+- **A scratch agent merges with a same-named global one** (`docs/v2-facts.md` item 12): its rules are appended after the global rules. A scratch check compares only the appended block, or uses an agent name that is not deployed globally. During the run, `mind` and `hands` were deployed globally.
 - Tests, from phase 2 on: `python3 -m unittest discover -s tests -t .`
 
 ## Open decisions, for the user
@@ -44,5 +46,5 @@ The final set is `mind`, `craft`, `vision`, `doubt`. The worker is still named `
 
 The user deploys for real:
 
-1. Run `./agents.py`, assign models to `craft`, `vision` and `doubt`, and check the screens. Each deploy reloads opencode, so a new session sees the new agents after the reload; an open session was not tested and should be reopened.
+1. Run `./agents.py`, assign models to `vision` and `doubt`, and check the screens. `craft` already carries the model the old tool had. Each deploy reloads opencode, so a new session sees the new agents after the reload; an open session was not tested and should be reopened.
 2. Delete `~/.config/opencode/agents/hands.md`. The old tool deployed it, so the new tool never removes it.
