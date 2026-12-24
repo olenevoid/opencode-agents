@@ -2,7 +2,7 @@
 
 Read first: `docs/SPEC.md` (section 7), `docs/v2-facts.md`, `docs/PLAN.md` (ground rules).
 
-- [ ] 4.1 README in English (default) and Russian
+- [x] 4.1 README in English (default) and Russian
 
 ## 4.1 README in English and Russian
 
