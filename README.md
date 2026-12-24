@@ -161,10 +161,37 @@ On OpenCode v2.2.0 the background service keeps old agent files until `opencode 
 
 ## Adding your own agent
 
-Put a file in `agents/`; the agent is named by its filename. Two markers in a template:
+An agent is a markdown file in `agents/`, named by its filename, with V2 frontmatter: `description`, `mode`, `model` (optional) and `permissions`. Two markers on the `model:` line mean something to `./agents.py`:
 
-- `model: {{MODEL}}` on the `model:` line makes the agent assignable: `agents.py` deploys it only when it has a model, and `set`, `enable` and the UI manage it.
-- `model: {{MODEL}}  # needs: image` adds `# needs: image` on that same line: the model must accept images, a model without image input is refused, and `list` shows `needs image`.
+- `model: {{MODEL}}` — the `{{MODEL}}` placeholder is where the deploy writes the model you assign in `./agents.py`. With it the agent is assignable: `./agents.py` manages its model, `set` assigns it, and the agent is deployed only when it has one.
+- `model: {{MODEL}}  # needs: image` — the `# needs: image` comment marks an agent whose model must accept images. `./agents.py` refuses a model without image input, the deploy removes the comment, and `list` shows `needs image`.
+
+A file without `{{MODEL}}` is not assignable: `./agents.py set` refuses it, and the deploy substitutes nothing. It is deployed whenever it is enabled; with no `model:` line opencode runs it on the session's model, like `mind`.
+
+Minimal file:
+
+```markdown
+---
+description: What this agent does
+mode: subagent
+model: {{MODEL}}
+permissions:
+  - action: read
+    resource: "*"
+    effect: allow
+---
+
+The agent's prompt.
+```
+
+`mode: subagent` is for an agent spawned by another agent; `mode: primary` is for one you switch to yourself, like `mind`.
+
+Two more changes by hand:
+
+- **Let `mind` spawn it.** `mind` spawns only the names allowed in the `subagent` permission block of `agents/mind.md`: `craft`, `doubt`, `vision`, and the built-in `explore` and `general`. Until the new name is added there, `mind` cannot spawn the agent. `tests/test_prompt_files.py` pins that list (`test_subagent_allowlist`) and the frontmatter keys allowed in `agents/` and `commands/` (`test_frontmatter_has_no_v1_or_temperature_keys`), so the test needs the same edit.
+- **Add a command, if it needs one.** A command is `commands/<name>.md` with `description` and `agent: <name>` in its frontmatter. It is deployed only while that agent is deployed.
+
+Then run `./agents.py deploy` so opencode sees the new agent, the updated `mind`, and the command.
 
 ## Upgrading from set-models.sh
 
