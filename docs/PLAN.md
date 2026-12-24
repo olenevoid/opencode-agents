@@ -6,7 +6,7 @@ Status: in progress. Implementation started on the user's explicit "implement".
 |---|---|---|---|
 | 1. V2 facts and migration | 2 | `docs/tasks/phase-01.md` | [x] |
 | 2. Settings tool | 4 | `docs/tasks/phase-02.md` | [ ] |
-| 3. Agents, prompts, `/start` | 5 | `docs/tasks/phase-03.md` | [ ] |
+| 3. Agents, prompts, `/start` | 6 | `docs/tasks/phase-03.md` | [ ] |
 | 4. READMEs | 1 | `docs/tasks/phase-04.md` | [ ] |
 
 Spec: `docs/SPEC.md`. Verified facts: `docs/v2-facts.md`.

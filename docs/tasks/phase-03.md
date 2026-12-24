@@ -9,6 +9,7 @@ Check every agent file by rendering it into the scratch project and running `ope
 - [ ] 3.3 Rename `hands` to `craft` and rewrite it
 - [ ] 3.4 Rewrite `mind`
 - [ ] 3.5 Rework `/start` and the AGENTS.md template
+- [ ] 3.6 Add the PATH launcher to `install.sh`
 
 ## 3.1 Add the `vision` agent
 
@@ -100,3 +101,24 @@ Done when:
 
 - A dry run on a scratch directory creates the expected files, and the transcript is in the task notes.
 - No step of the command writes code.
+
+## 3.6 Add the PATH launcher to `install.sh`
+
+Goal: an `opencode-agents` command on the PATH, so the settings UI opens from any terminal, including a terminal next to the Web UI.
+
+Files: `install.sh`. The contract is SPEC section 4, "Launcher".
+
+Do:
+
+- After the deploy, and only when stdin is a real terminal (`[ -t 0 ]`), ask whether to add the command. With no terminal, add nothing and print one line that says so. An automated run must never hang or prompt.
+- Default target `~/.local/bin/opencode-agents`: a small script that runs this clone's `agents.py` with all arguments, found relative to its own location as recorded at install time. No sudo.
+- Opt-in alternative `/usr/local/bin`, for every user. Only this choice calls `sudo`, and only for the copy into that directory.
+- If the target directory is not on the PATH, append one line to `~/.profile` that adds it, once, and tell the user a new terminal is needed.
+- Never overwrite an existing `opencode-agents` that this installer did not write: mark the file with a comment line, and ask before replacing an unmarked one.
+- Verify with `command -v` in a login shell (`bash -lc`), and report the result.
+
+Done when:
+
+- `bash -n install.sh` passes, and the no-terminal path (`install.sh --config-dir <dir> < /dev/null`) adds nothing and exits 0.
+- A transcript under `.tmp/` shows the terminal path with the default target, run with `HOME` pointed at a scratch directory so nothing touches the real home.
+- The sudo path is checked by reading the code only. Do not run sudo.

@@ -87,6 +87,7 @@ Agent discovery: every `agents/*.md`, named by its file. Two markers in a templa
 - Source: `opencode api GET /api/model`. It returns `{location, data}`. Each model in `data` has `providerID`, `id`, `variants[].id`, and `capabilities.input`, which contains `"image"` when the model accepts images.
 - It is the catalog of the background service's current location, which reflects the global setup.
 - The last successful result is cached in `.tmp/catalog.json` with a timestamp. If a fetch fails, the cache is used and reported as stale.
+- If opencode is neither on the PATH nor at the fallback, a command that needs the catalog exits with "opencode not found".
 
 ### CLI
 
@@ -95,13 +96,18 @@ Every command works without a terminal and never prompts.
 | Command | Effect |
 |---|---|
 | `agents.py` | interactive UI |
-| `agents.py list` | agents with state, model and effort |
+| `agents.py list` | agents with state, model and effort; a `needs image` suffix marks an agent whose model must accept images |
 | `agents.py models [filter]` | live catalog: provider, model, variants, image tag |
 | `agents.py set <agent> <provider/model[#variant]>` | assign model and effort, validated against the catalog |
 | `agents.py enable <agent>` and `disable <agent>` | toggle |
 | `agents.py deploy` | write enabled agents and commands to the opencode config dir |
 
 `--config-dir <dir>` works with any command. Tests and scratch checks use it; the default is `~/.config/opencode`.
+- `set`, `enable` and `disable` only save: a `deploy`, or a change in the UI, is needed before opencode sees it.
+- The deploy summary has three values: `-> <model>`, `-> (no model)` for an enabled agent without one, and `-> off` for a disabled agent or a command whose agent is off.
+- Result rows go to stdout; notices, warnings and the backup line go to stderr.
+- In the picker of a `needs: image` agent, models are ordered by image rank, so a provider can appear once per band.
+- A new model keeps the current effort when it offers the same variant, else the effort becomes the provider default.
 
 Validation for `set`:
 
@@ -110,6 +116,16 @@ Validation for `set`:
 - The variant is one of the model's variants, or omitted.
 - For a `needs: image` agent, a model known to lack image input is refused. An unknown one is accepted with a warning.
 - If no catalog is available, `set` refuses and says why.
+
+### Launcher
+
+`install.sh` can put a `opencode-agents` command on the PATH, so the UI opens from any project.
+
+- It asks only when run from a real terminal. With no terminal, it adds nothing and says so.
+- Default target: `~/.local/bin/opencode-agents`, a one-line script that calls this clone's `agents.py` with all arguments. No sudo.
+- Opt-in alternative: `/usr/local/bin`, for every user. Only this choice uses `sudo` and asks for a password.
+- If the target directory is not on the PATH, it appends one line to `~/.profile` and tells the user to open a new terminal.
+- It verifies with `command -v` and reports the result. The launcher points at this clone: rerun `install.sh` after moving it.
 
 ### Deploy
 
@@ -139,12 +155,14 @@ Mind & Craft — agent settings
 
 ```
 vision — on
-  model    (none)
-  effort   –
+  model    (no model)
+  effort   -
 
-  1) change model      4) turn off everywhere
-  2) change effort     5) disable in one repo
+  1) change model
+  2) change effort
   3) back
+  4) turn off everywhere
+  5) disable in one repo
 ```
 
 - Main screen: one row per agent with its state. `r` forces a catalog refresh; the picker otherwise fetches when it opens.
