@@ -4,7 +4,7 @@ From the phase review of `918adb1..3c93b55`. Read first: `docs/SPEC.md` (section
 
 The tool meets SPEC section 4, the ownership rules and D13. No Critical finding. F1 must land before the repo is published; F2 and F3 close warnings; F4 is polish.
 
-- [ ] F1 Remove the personal path from the tracked facts
+- [x] F1 Remove the personal path from the tracked facts
 - [ ] F2 Report assignments that were never validated
 - [ ] F3 Test the interactive loop
 - [ ] F4 Polish: installer call, deploy wording, image marker in `list`
