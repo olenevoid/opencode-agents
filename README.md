@@ -51,7 +51,7 @@ On OpenCode v2.2.0 a subagent cannot spawn another (limit 1), and built-in `gene
 
 No code changes start without an explicit go: "implement", "go ahead", "do it", "start the loop", "next task", "next phase". A question, an idea, a bug report or a review request is not a go; `mind` answers in text or proposes a plan or task files and stops. A small fix may skip the task file, never the go. Not sure it was a go? It wasn't. A "yes" or "go ahead" to a change just proposed is a go for that change only. This binds every subagent that can change files (`craft`, `general`), not only the loop.
 
-`/start` writes this gate into the project's `AGENTS.md` under `# Workflow`, so it applies in every project through `/start`.
+`/start` writes this gate into the project's `AGENTS.md` under `# Workflow`, so it applies in every project set up with `/start`.
 
 ## The settings tool
 
@@ -102,6 +102,8 @@ Mind & Craft — agent settings
   q) quit
 ```
 
+The model and provider counts are your own; the sample's numbers come from one machine.
+
 One agent screen (`vision`):
 
 ```
@@ -137,6 +139,8 @@ vision -> (no model)
 start -> mind
 Reloaded opencode configuration.
 ```
+
+In the summary, `mind -> default` is a non-assignable agent: it is deployed and uses the model picked in opencode.
 
 On OpenCode v2.2.0 the background service keeps old agent files until `opencode reload`; the tool runs it after every deploy. Standalone sessions read fresh. No restart is needed. With `--config-dir`, nothing is reloaded.
 
@@ -195,7 +199,7 @@ Then run `./agents.py deploy` so opencode sees the new agent, the updated `mind`
 
 ## Upgrading from set-models.sh
 
-The old worker was called `hands`. The new tool never removes a file it did not deploy, so delete `~/.config/opencode/agents/hands.md` once by hand. The old `models` file is replaced by `agents.conf` (created from `agents.example`); assign `craft` a model again in `./agents.py`.
+The old worker was called `hands`. The new tool never removes a file it did not deploy, so delete `~/.config/opencode/agents/hands.md` once by hand. The old `models` file is replaced by `agents.conf` (created from `agents.example`); assign `craft` a model again in `./agents.py`. On the first deploy, with no manifest yet, existing same-named files — such as an old `mind.md` or `start.md` — are copied to `.tmp/deploy-backup-<timestamp>/` before being overwritten.
 
 ## Files
 
@@ -211,4 +215,4 @@ The old worker was called `hands`. The new tool never removes a file it did not 
 
 ## Legacy branch
 
-The previous single-agent (`loop`) and multi-agent ("Dark Factory") setups are preserved on the `dark-factory-roles` branch.
+The `dark-factory-roles` branch holds only the old multi-agent ("Dark Factory") setup, at commit `d41991c`. The earlier single-agent (`loop`) setup is not on it; it survives only in the history of `main`.
