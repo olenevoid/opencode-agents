@@ -7,7 +7,7 @@ The worker is still named `hands` throughout this phase. The SPEC's examples sho
 All tests run against temporary directories and a recorded catalog sample. Nothing in this phase writes to the live `~/.config/opencode/`.
 
 - [x] 2.1 `agents.py`: config file and model catalog
-- [ ] 2.2 `agents.py`: assign, enable, disable from the command line
+- [x] 2.2 `agents.py`: assign, enable, disable from the command line
 - [ ] 2.3 `agents.py deploy`: ownership rules, installer, retire `set-models.sh`
 - [ ] 2.4 Interactive UI
 
