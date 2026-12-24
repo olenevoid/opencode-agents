@@ -1,0 +1,523 @@
+#!/usr/bin/env python3
+"""Settings tool for this repo's OpenCode agents.
+
+Standard library only, Python 3.8+. Every path is relative to the repo root
+(the directory of this script), never to the current working directory.
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Dict, List, Optional
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_CONFIG_DIR = "~/.config/opencode"
+
+KEY_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]*)[ \t]*=[ \t]*(.*)$")
+NEEDS_IMAGE_RE = re.compile(r"#\s*needs:\s*image\b")
+
+
+class ToolError(Exception):
+    """Base class for errors reported to the user."""
+
+
+class OpencodeNotFound(ToolError):
+    """Neither PATH nor ~/.opencode/bin/opencode has the opencode binary."""
+
+
+class CatalogUnavailable(ToolError):
+    """The catalog could not be fetched and no usable cache exists."""
+
+
+@dataclass
+class Settings:
+    root: str = ROOT
+    config_dir: str = DEFAULT_CONFIG_DIR
+
+
+@dataclass
+class Agent:
+    name: str
+    assignable: bool
+    needs_image: bool
+
+
+@dataclass
+class Config:
+    assignments: Dict[str, str] = field(default_factory=dict)
+    disabled: List[str] = field(default_factory=list)
+    unknown_keys: List[str] = field(default_factory=list)
+    lines: List[str] = field(default_factory=list)
+
+
+@dataclass
+class Model:
+    provider: str
+    id: str
+    variants: List[str]
+    image: Optional[bool]
+
+
+@dataclass
+class Catalog:
+    providers: Dict[str, List[Model]]
+    fetched_at: Optional[float] = None
+    stale: bool = False
+    error: Optional[str] = None
+
+
+# --- Agents and config -----------------------------------------------------
+
+
+def discover_agents(agents_dir: str) -> List[Agent]:
+    """Discover every agents/*.md, named by its file stem."""
+    found = []
+    if not os.path.isdir(agents_dir):
+        return found
+    for entry in sorted(os.listdir(agents_dir)):
+        if not entry.endswith(".md"):
+            continue
+        path = os.path.join(agents_dir, entry)
+        if not os.path.isfile(path):
+            continue
+        with open(path, "r", encoding="utf-8") as handle:
+            text = handle.read()
+        assignable = False
+        needs_image = False
+        for line in text.splitlines():
+            if not line.lstrip().startswith("model:"):
+                continue
+            if "{{MODEL}}" in line:
+                assignable = True
+            if NEEDS_IMAGE_RE.search(line):
+                needs_image = True
+        found.append(
+            Agent(name=entry[:-3], assignable=assignable, needs_image=needs_image)
+        )
+    return found
+
+
+def load_config(
+    path: str,
+    agent_names: List[str],
+    template_path: Optional[str] = None,
+) -> Config:
+    """Read agents.conf, or agents.example when the file is missing.
+
+    Read-only: it never creates the file. Unknown keys stay in the raw lines
+    for save_config and are recorded in unknown_keys for a notice.
+    """
+    source = path if os.path.exists(path) else template_path
+    lines = []
+    if source and os.path.exists(source):
+        with open(source, "r", encoding="utf-8", newline="") as handle:
+            lines = handle.read().splitlines(keepends=True)
+
+    config = Config(assignments={name: "" for name in agent_names}, lines=lines)
+    seen_unknown = set()
+    disabled = []
+    for line in lines:
+        raw = line.rstrip("\r\n")
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        match = KEY_RE.match(raw)
+        if not match:
+            continue
+        key, value = match.group(1), match.group(2).strip()
+        if key == "disabled":
+            disabled = list(
+                dict.fromkeys(part.strip() for part in value.split(",") if part.strip())
+            )
+        elif key in config.assignments:
+            config.assignments[key] = value
+        elif key not in seen_unknown:
+            seen_unknown.add(key)
+            config.unknown_keys.append(key)
+    config.disabled = disabled
+    return config
+
+
+def _default_newline(lines: List[str]) -> str:
+    for line in lines:
+        if line.endswith("\r\n"):
+            return "\r\n"
+        if line.endswith("\n"):
+            return "\n"
+    return "\n"
+
+
+def save_config(path: str, config: Config, agent_names: List[str]) -> None:
+    """Write agents.conf, rewriting only the lines of owned keys.
+
+    Owned keys are the discovered agents plus `disabled`. Every other byte,
+    including comments, unknown keys and user lines, is preserved.
+    """
+    names = list(agent_names)
+    owned = {name: config.assignments.get(name, "") for name in names}
+    owned["disabled"] = ",".join(config.disabled)
+
+    emitted = set()
+    out = []
+    for line in config.lines:
+        raw = line.rstrip("\r\n")
+        ending = line[len(raw):]
+        match = None
+        if raw.strip() and not raw.lstrip().startswith("#"):
+            match = KEY_RE.match(raw)
+        if match and match.group(1) in owned:
+            key = match.group(1)
+            if key in emitted:
+                continue
+            emitted.add(key)
+            out.append(key + "=" + owned[key] + ending)
+        else:
+            out.append(line)
+
+    newline = _default_newline(config.lines)
+    to_append = []
+    for name in names:
+        if name not in emitted and owned[name] != "":
+            to_append.append(name + "=" + owned[name])
+    if "disabled" not in emitted and owned["disabled"] != "":
+        to_append.append("disabled=" + owned["disabled"])
+    if to_append:
+        if out and not out[-1].endswith(("\n", "\r")):
+            out[-1] = out[-1] + newline
+        for line in to_append:
+            out.append(line + newline)
+
+    config.lines = out
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent and not os.path.isdir(parent):
+        os.makedirs(parent, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as handle:
+        handle.write("".join(out))
+
+
+def split_model_spec(value: str):
+    """Split `provider/model#variant` into (provider/model, variant)."""
+    value = (value or "").strip()
+    if not value:
+        return "", ""
+    if "#" in value:
+        model, variant = value.split("#", 1)
+        return model.strip(), variant.strip()
+    return value, ""
+
+
+# --- Catalog ---------------------------------------------------------------
+
+
+def find_opencode(path: Optional[str] = None, home: Optional[str] = None) -> Optional[str]:
+    """Find opencode on PATH, falling back to ~/.opencode/bin/opencode."""
+    if path is None:
+        path = os.environ.get("PATH", "")
+    if home is None:
+        home = os.path.expanduser("~")
+
+    found = shutil.which("opencode", path=path)
+    if found:
+        return found
+    fallback = os.path.join(home, ".opencode", "bin", "opencode")
+    if os.path.isfile(fallback) and os.access(fallback, os.X_OK):
+        return fallback
+    return None
+
+
+def parse_catalog(payload) -> Catalog:
+    """Turn the /api/model answer into providers -> models."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+        raise ValueError("catalog payload has no data array")
+
+    providers: Dict[str, List[Model]] = {}
+    for item in payload["data"]:
+        if not isinstance(item, dict):
+            continue
+        provider = item.get("providerID")
+        model_id = item.get("id")
+        if not provider or not model_id:
+            continue
+        variants = []
+        for variant in item.get("variants") or []:
+            if isinstance(variant, dict) and variant.get("id"):
+                variants.append(variant["id"])
+        capabilities = item.get("capabilities")
+        image = None
+        if isinstance(capabilities, dict) and isinstance(capabilities.get("input"), list):
+            image = "image" in capabilities["input"]
+        providers.setdefault(provider, []).append(
+            Model(provider=provider, id=model_id, variants=variants, image=image)
+        )
+
+    ordered = {}
+    for provider in sorted(providers):
+        ordered[provider] = sorted(providers[provider], key=lambda model: model.id)
+    return Catalog(providers=ordered)
+
+
+def cache_path(root: str) -> str:
+    return os.path.join(root, ".tmp", "catalog.json")
+
+
+def save_cache(root: str, payload, fetched_at: float) -> None:
+    path = cache_path(root)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump({"fetched_at": fetched_at, "result": payload}, handle)
+        handle.write("\n")
+
+
+def load_cache(root: str) -> Optional[Catalog]:
+    path = cache_path(root)
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            stored = json.load(handle)
+        if not isinstance(stored, dict) or "result" not in stored:
+            return None
+        catalog = parse_catalog(stored["result"])
+        fetched_at = stored.get("fetched_at")
+        catalog.fetched_at = float(fetched_at) if fetched_at is not None else None
+        return catalog
+    except Exception:
+        return None
+
+
+def _default_runner(cmd: List[str]):
+    return subprocess.run(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+    )
+
+
+def fetch_catalog(
+    root: str = ROOT,
+    opencode: Optional[str] = None,
+    runner=None,
+    now: Optional[float] = None,
+) -> Catalog:
+    """Fetch the live catalog, cache it, or fall back to the stale cache."""
+    if opencode is None:
+        opencode = find_opencode()
+    if opencode is None:
+        raise OpencodeNotFound(
+            "opencode not found on PATH or at ~/.opencode/bin/opencode"
+        )
+
+    run = _default_runner if runner is None else runner
+    try:
+        proc = run([opencode, "api", "GET", "/api/model"])
+        if getattr(proc, "returncode", 1) != 0:
+            detail = (getattr(proc, "stderr", "") or "").strip()
+            message = "opencode api exited with {}{}".format(
+                proc.returncode, ": " + detail if detail else ""
+            )
+            raise RuntimeError(message)
+        payload = json.loads(proc.stdout)
+        catalog = parse_catalog(payload)
+    except Exception as exc:
+        cached = load_cache(root)
+        if cached is None:
+            raise CatalogUnavailable(
+                "could not fetch the model catalog ({}) and no cached catalog exists".format(
+                    exc
+                )
+            ) from exc
+        cached.stale = True
+        cached.error = str(exc)
+        return cached
+
+    fetched_at = time.time() if now is None else now
+    catalog.fetched_at = fetched_at
+    try:
+        save_cache(root, payload, fetched_at)
+    except OSError:
+        pass
+    return catalog
+
+
+def format_timestamp(timestamp: Optional[float]) -> str:
+    if not timestamp:
+        return "unknown time"
+    return datetime.fromtimestamp(timestamp, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def stale_notice(catalog: Catalog) -> str:
+    reason = " ({})".format(catalog.error) if catalog.error else ""
+    return "Warning: using stale catalog cached at {}{}.".format(
+        format_timestamp(catalog.fetched_at), reason
+    )
+
+
+def filter_catalog(catalog: Catalog, query: Optional[str]) -> Catalog:
+    if not query:
+        return catalog
+    needle = query.lower()
+    providers = {}
+    for provider, models in catalog.providers.items():
+        matched = [
+            model
+            for model in models
+            if needle in "{}/{}".format(provider, model.id).lower()
+        ]
+        if matched:
+            providers[provider] = matched
+    return Catalog(
+        providers=providers,
+        fetched_at=catalog.fetched_at,
+        stale=catalog.stale,
+        error=catalog.error,
+    )
+
+
+def format_catalog(catalog: Catalog, query: Optional[str] = None) -> List[str]:
+    filtered = filter_catalog(catalog, query)
+    lines = []
+    total = 0
+    provider_count = 0
+    for provider in sorted(filtered.providers):
+        models = filtered.providers[provider]
+        if not models:
+            continue
+        provider_count += 1
+        lines.append("{} ({} models)".format(provider, len(models)))
+        for model in models:
+            variants = ", ".join(model.variants) if model.variants else "-"
+            tag = ""
+            if model.image is True:
+                tag = "  [image]"
+            elif model.image is None:
+                tag = "  [image?]"
+            lines.append(
+                "  {}  variants: {}{}".format(model.id, variants, tag)
+            )
+            total += 1
+    lines.append("Total: {} models · {} providers".format(total, provider_count))
+    return lines
+
+
+def format_agent_row(agent: Agent, config: Config):
+    state = "off" if agent.name in config.disabled else "on"
+    if not agent.assignable:
+        model = "uses the model picked in opencode"
+        effort = "-"
+    else:
+        model_part, variant = split_model_spec(config.assignments.get(agent.name, ""))
+        if not model_part:
+            model = "(no model)"
+            effort = "-"
+        else:
+            model = model_part
+            effort = variant or "default"
+    return agent.name, state, model, effort
+
+
+# --- CLI -------------------------------------------------------------------
+
+
+def cmd_list(settings: Settings, out=None, err=None) -> int:
+    out = sys.stdout if out is None else out
+    err = sys.stderr if err is None else err
+    root = settings.root
+    agents = discover_agents(os.path.join(root, "agents"))
+    config = load_config(
+        os.path.join(root, "agents.conf"),
+        [agent.name for agent in agents],
+        os.path.join(root, "agents.example"),
+    )
+    for key in config.unknown_keys:
+        print("Notice: ignoring unknown agent key '{}'".format(key), file=err)
+
+    rows = [format_agent_row(agent, config) for agent in agents]
+    name_width = max([len(row[0]) for row in rows] + [4])
+    for name, state, model, effort in rows:
+        print(
+            "{}  {}  {}  effort: {}".format(
+                name.ljust(name_width), state.ljust(3), model, effort
+            ),
+            file=out,
+        )
+    return 0
+
+
+def cmd_models(
+    settings: Optional[Settings] = None,
+    query: Optional[str] = None,
+    fetch=None,
+    out=None,
+    err=None,
+) -> int:
+    settings = settings or Settings()
+    out = sys.stdout if out is None else out
+    err = sys.stderr if err is None else err
+    fetcher = fetch_catalog if fetch is None else fetch
+    try:
+        catalog = fetcher(root=settings.root)
+    except (OpencodeNotFound, CatalogUnavailable) as exc:
+        print("Error: {}".format(exc), file=err)
+        return 1
+    if catalog.stale:
+        print(stale_notice(catalog), file=err)
+    for line in format_catalog(catalog, query):
+        print(line, file=out)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument(
+        "--config-dir",
+        default=argparse.SUPPRESS,
+        help="opencode config directory (default: ~/.config/opencode)",
+    )
+    parser = argparse.ArgumentParser(
+        prog="agents.py",
+        description="Configure models and effort for this repo's OpenCode agents.",
+    )
+    parser.add_argument(
+        "--config-dir",
+        default=None,
+        help="opencode config directory (default: ~/.config/opencode)",
+    )
+    sub = parser.add_subparsers(dest="command")
+
+    p_models = sub.add_parser(
+        "models", parents=[common], help="show the live model catalog"
+    )
+    p_models.add_argument("filter", nargs="?", default=None, help="case-insensitive filter")
+    sub.add_parser("list", parents=[common], help="show agents with state, model and effort")
+    return parser
+
+
+def main(argv=None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    raw_config_dir = getattr(args, "config_dir", None)
+    settings = Settings(
+        root=ROOT,
+        config_dir=os.path.expanduser(raw_config_dir or DEFAULT_CONFIG_DIR),
+    )
+
+    if args.command == "models":
+        return cmd_models(settings, args.filter)
+    if args.command == "list":
+        return cmd_list(settings)
+    parser.print_help()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

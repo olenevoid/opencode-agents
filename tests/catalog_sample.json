@@ -1,0 +1,978 @@
+{
+  "location": {
+    "directory": "/home/example"
+  },
+  "data": [
+    {
+      "providerID": "opencode-go",
+      "id": "subq-savant-1.5",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "kimi-k3.2-flash",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "video"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "subq-savant-1.4",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "glm-5.3-fast",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "kimi-k3.1-pro-fast",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "video"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "muse-ember-1.1",
+      "variants": [
+        {
+          "id": "minimal"
+        },
+        {
+          "id": "low"
+        },
+        {
+          "id": "medium"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "xhigh"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "video",
+          "pdf"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "deepseek-v4.1-flash-fast",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "deepseek-v4.1-flash",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode",
+      "id": "deepseek-v4.1-flash-free",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode",
+      "id": "muse-ember-1.1-free",
+      "variants": [
+        {
+          "id": "minimal"
+        },
+        {
+          "id": "low"
+        },
+        {
+          "id": "medium"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "xhigh"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "video",
+          "pdf"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "glm-5.4",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "minimax-m4",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "medium"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "xhigh"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "video"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode",
+      "id": "flint-v1.1-free",
+      "variants": [],
+      "capabilities": {
+        "input": [
+          "text"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "step-5",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "medium"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "xhigh"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "video"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "beam-contributor",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "medium"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "xhigh"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "hy4-flash",
+      "variants": [
+        {
+          "id": "none"
+        },
+        {
+          "id": "high"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image"
+        ]
+      }
+    },
+    {
+      "providerID": "zai-coding-plan",
+      "id": "glm-5.4",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "video",
+          "pdf"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "qwen4-max",
+      "variants": [
+        {
+          "id": "none"
+        },
+        {
+          "id": "low"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "xhigh"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "video"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode",
+      "id": "hy4-flash-free",
+      "variants": [
+        {
+          "id": "none"
+        },
+        {
+          "id": "high"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode",
+      "id": "iceman-free",
+      "variants": [],
+      "capabilities": {
+        "input": [
+          "text"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "hy4",
+      "variants": [
+        {
+          "id": "none"
+        },
+        {
+          "id": "high"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "longcat-2.5",
+      "variants": [],
+      "capabilities": {
+        "input": [
+          "text",
+          "image"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "iceman-contributor-free",
+      "variants": [],
+      "capabilities": {
+        "input": [
+          "text"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "kimi-k3.1-pro",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "video"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "minimax-m3.1-flash",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "medium"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "xhigh"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "video"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode",
+      "id": "nemotron-3.5-super-vl-free",
+      "variants": [
+        {
+          "id": "none"
+        },
+        {
+          "id": "minimal"
+        },
+        {
+          "id": "low"
+        },
+        {
+          "id": "medium"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "xhigh"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "gemini-4-argon",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "medium"
+        },
+        {
+          "id": "high"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "video",
+          "audio",
+          "pdf"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "claude-haiku-5-5",
+      "variants": [
+        {
+          "id": "none"
+        },
+        {
+          "id": "low"
+        },
+        {
+          "id": "medium"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "xhigh"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "mimo-v2.6-pro",
+      "variants": [],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "audio",
+          "video"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "mimo-v2.6-flash",
+      "variants": [],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "audio",
+          "video"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "gpt-6-luna",
+      "variants": [
+        {
+          "id": "none"
+        },
+        {
+          "id": "low"
+        },
+        {
+          "id": "medium"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "xhigh"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode",
+      "id": "mimo-v2.6-flash-free",
+      "variants": [],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "audio",
+          "video"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "grok-4.7",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "medium"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "xhigh"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image"
+        ]
+      }
+    },
+    {
+      "providerID": "zai-coding-plan",
+      "id": "glm-5.3-flash",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "video",
+          "pdf"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "glm-5.3-flash",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "video"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "qwen3.8-flash",
+      "variants": [
+        {
+          "id": "none"
+        },
+        {
+          "id": "low"
+        },
+        {
+          "id": "medium"
+        },
+        {
+          "id": "xhigh"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "video"
+        ]
+      }
+    },
+    {
+      "providerID": "zai-coding-plan",
+      "id": "glm-5.3",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "glm-5.3",
+      "variants": [
+        {
+          "id": "low"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode",
+      "id": "nemotron-3.5-lightning-free",
+      "variants": [],
+      "capabilities": {
+        "input": [
+          "text"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "qwen3.8-max",
+      "variants": [
+        {
+          "id": "none"
+        },
+        {
+          "id": "low"
+        },
+        {
+          "id": "medium"
+        },
+        {
+          "id": "xhigh"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "video"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "kimi-k3",
+      "variants": [
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "video"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "gpt-5.6-luna",
+      "variants": [
+        {
+          "id": "none"
+        },
+        {
+          "id": "low"
+        },
+        {
+          "id": "medium"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "xhigh"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "qwen3.7-plus",
+      "variants": [
+        {
+          "id": "none"
+        },
+        {
+          "id": "high"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "video"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "minimax-m3",
+      "variants": [
+        {
+          "id": "none"
+        },
+        {
+          "id": "thinking"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text",
+          "image",
+          "video"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode-go",
+      "id": "deepseek-v4-pro",
+      "variants": [
+        {
+          "id": "high"
+        },
+        {
+          "id": "max"
+        }
+      ],
+      "capabilities": {
+        "input": [
+          "text"
+        ]
+      }
+    },
+    {
+      "providerID": "opencode",
+      "id": "big-pickle",
+      "variants": [],
+      "capabilities": {
+        "input": [
+          "text"
+        ]
+      }
+    }
+  ]
+}

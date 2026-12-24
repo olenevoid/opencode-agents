@@ -1,0 +1,12 @@
+# Agent settings for this repo.
+#
+# The settings tool (agents.py) manages the values below; change them in its
+# menu or with its commands, not by hand.
+#
+# Format, one key=value per line:
+#   <agent>=<provider/model>[#variant]
+#     An empty or missing key means the agent has no model assigned.
+#   disabled=<name>[,<name>...]
+#     A missing disabled line means no agent is disabled.
+#
+# Keys for unknown agents are kept in the file and ignored with a notice.
