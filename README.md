@@ -33,6 +33,7 @@ Needs OpenCode V2 and Python 3.8+. The tool finds `opencode` on the PATH or at `
    The default is `~/.local/bin`, no sudo. `/usr/local/bin` is opt-in and uses sudo. If the target directory is not on the PATH, the installer adds a line to `~/.profile`; open a new terminal to use the command.
 3. Run `./agents.py` and assign models (and effort) to `craft`, `vision` and `doubt`. `vision` needs a model that accepts images.
 4. In any project, run `/start` in opencode to scaffold `docs/` and `AGENTS.md`, then talk to `mind`.
+5. A new session starts on `build`. Switch the session to `mind` with `/agents`, or press **Ctrl+X** then **A**; **Shift+Tab** cycles agents. Running `/start` also switches the session to `mind`. To start new sessions on `mind`, set `"default_agent": "mind"` in your `opencode.jsonc`. `/start` belongs to `mind`: with `mind` turned off it is not deployed, a leftover copy fails with `Agent not found: mind`, and new sessions start on `build` — so run `build` or `plan` instead.
 
 ## The loop and the gate
 
