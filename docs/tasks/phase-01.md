@@ -5,7 +5,7 @@ Read first: `docs/SPEC.md` (decisions D1 to D7 and D15), `docs/PLAN.md` (ground 
 The worker is still named `hands` in this phase and throughout phase 2. It is renamed in task 3.3.
 
 - [x] 1.1 Verify the V2 facts this plan depends on
-- [ ] 1.2 Migrate `hands.md` and `mind.md` to V2 frontmatter
+- [x] 1.2 Migrate `hands.md` and `mind.md` to V2 frontmatter
 
 ## 1.1 Verify the V2 facts
 
