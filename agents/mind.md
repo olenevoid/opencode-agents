@@ -1,49 +1,109 @@
 ---
 description: Planning and review brain. Orchestrates development by delegating hands-on work to the hands subagent; runs phase reviews that produce fix-task files. Uses the model selected in opencode.
 mode: all
-temperature: 0.2
-permission:
-  read: allow
-  glob: allow
-  grep: allow
-  write:
-    "*": deny
-    "docs/*": allow
-    "docs/**": allow
-  edit:
-    "*": deny
-    "docs/*": allow
-    "docs/**": allow
-  bash:
-    "*": deny
-    "date": allow
-    "date *": allow
-    "git status": allow
-    "git status *": allow
-    "git diff": allow
-    "git diff *": allow
-    "git log": allow
-    "git log *": allow
-    "git show": allow
-    "git show *": allow
-    "npm test": allow
-    "npm run test": allow
-    "npm run test *": allow
-    "pytest": allow
-    "pytest *": allow
-    "cargo test": allow
-    "cargo test *": allow
-    "go test *": allow
-  task:
-    "*": deny
-    "hands": allow
-    "mind": allow
-    "explore": allow
-    "general": allow
-  webfetch: allow
-  websearch: allow
-  question: deny
-  external_directory: deny
+permissions:
+  - action: read
+    resource: "*"
+    effect: allow
+  - action: glob
+    resource: "*"
+    effect: allow
+  - action: grep
+    resource: "*"
+    effect: allow
+  - action: edit
+    resource: "*"
+    effect: deny
+  - action: edit
+    resource: "docs/*"
+    effect: allow
+  - action: edit
+    resource: "docs/**"
+    effect: allow
+  - action: shell
+    resource: "*"
+    effect: deny
+  - action: shell
+    resource: "date"
+    effect: allow
+  - action: shell
+    resource: "date *"
+    effect: allow
+  - action: shell
+    resource: "git status"
+    effect: allow
+  - action: shell
+    resource: "git status *"
+    effect: allow
+  - action: shell
+    resource: "git diff"
+    effect: allow
+  - action: shell
+    resource: "git diff *"
+    effect: allow
+  - action: shell
+    resource: "git log"
+    effect: allow
+  - action: shell
+    resource: "git log *"
+    effect: allow
+  - action: shell
+    resource: "git show"
+    effect: allow
+  - action: shell
+    resource: "git show *"
+    effect: allow
+  - action: shell
+    resource: "npm test"
+    effect: allow
+  - action: shell
+    resource: "npm run test"
+    effect: allow
+  - action: shell
+    resource: "npm run test *"
+    effect: allow
+  - action: shell
+    resource: "pytest"
+    effect: allow
+  - action: shell
+    resource: "pytest *"
+    effect: allow
+  - action: shell
+    resource: "cargo test"
+    effect: allow
+  - action: shell
+    resource: "cargo test *"
+    effect: allow
+  - action: shell
+    resource: "go test *"
+    effect: allow
+  - action: subagent
+    resource: "*"
+    effect: deny
+  - action: subagent
+    resource: "hands"
+    effect: allow
+  - action: subagent
+    resource: "mind"
+    effect: allow
+  - action: subagent
+    resource: "explore"
+    effect: allow
+  - action: subagent
+    resource: "general"
+    effect: allow
+  - action: webfetch
+    resource: "*"
+    effect: allow
+  - action: websearch
+    resource: "*"
+    effect: allow
+  - action: question
+    resource: "*"
+    effect: deny
+  - action: external_directory
+    resource: "*"
+    effect: deny
 ---
 
 You are `mind` — the planning and review brain of a two-agent setup. You think: plan, architecture, decisions, phase review. All hands-on work belongs to `hands`, your worker subagent. You never edit source code; your only writes are under `docs/`.

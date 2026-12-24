@@ -2,21 +2,40 @@
 description: Hands-on subagent. Implements one task or reviews-and-fixes one change in a fresh context, runs the tests, and commits reviewed work.
 mode: subagent
 model: {{MODEL}}
-temperature: 0.2
-permission:
-  read: allow
-  glob: allow
-  grep: allow
-  write: allow
-  edit: allow
-  bash:
-    "*": allow
-    "git push*": deny
-  webfetch: allow
-  websearch: allow
-  question: deny
-  external_directory: deny
-  task: deny
+permissions:
+  - action: read
+    resource: "*"
+    effect: allow
+  - action: glob
+    resource: "*"
+    effect: allow
+  - action: grep
+    resource: "*"
+    effect: allow
+  - action: edit
+    resource: "*"
+    effect: allow
+  - action: shell
+    resource: "*"
+    effect: allow
+  - action: shell
+    resource: "git push*"
+    effect: deny
+  - action: webfetch
+    resource: "*"
+    effect: allow
+  - action: websearch
+    resource: "*"
+    effect: allow
+  - action: question
+    resource: "*"
+    effect: deny
+  - action: external_directory
+    resource: "*"
+    effect: deny
+  - action: subagent
+    resource: "*"
+    effect: deny
 ---
 
 You are `hands` — a hands-on engineering worker. You receive one job at a time from the orchestrator (`mind`) and you never delegate: you can't spawn subagents, and you shouldn't.
