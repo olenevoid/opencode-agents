@@ -2,19 +2,16 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONFIG_DIR="${HOME}/.config/opencode"
-MODELS_FILE="${SCRIPT_DIR}/models"
+CONF_FILE="${SCRIPT_DIR}/agents.conf"
 
-echo "=== Mind & Hands Installer ==="
-
-# Ensure models file exists
-if [ ! -f "$MODELS_FILE" ]; then
-    echo "Creating models file from models.example..."
-    cp "${SCRIPT_DIR}/models.example" "$MODELS_FILE"
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "Error: python3 is required." >&2
+    exit 1
 fi
 
-# Refresh the model list and deploy (non-interactive)
-"${SCRIPT_DIR}/set-models.sh" deploy
+if [ ! -f "$CONF_FILE" ]; then
+    echo "Creating agents.conf from agents.example..."
+    cp "${SCRIPT_DIR}/agents.example" "$CONF_FILE"
+fi
 
-echo "=== Done ==="
-echo "Run '/start' in any project to scaffold the docs structure."
+exec "${SCRIPT_DIR}/agents.py" deploy "$@"

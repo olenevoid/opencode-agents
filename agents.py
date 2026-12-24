@@ -22,6 +22,10 @@ DEFAULT_CONFIG_DIR = "~/.config/opencode"
 
 KEY_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]*)[ \t]*=[ \t]*(.*)$")
 NEEDS_IMAGE_RE = re.compile(r"#\s*needs:\s*image\b")
+NEEDS_COMMENT_RE = re.compile(r"[ \t]*#[ \t]*needs:[^\r\n]*")
+COMMAND_AGENT_RE = re.compile(r"^[ \t]*agent[ \t]*:[ \t]*(.+?)[ \t]*$")
+MANIFEST_NAME = ".opencode-agents.manifest"
+MANIFEST_PATH_RE = re.compile(r"^(agents|commands)/[^/\\]+\.md$")
 
 
 class ToolError(Exception):
@@ -40,6 +44,7 @@ class CatalogUnavailable(ToolError):
 class Settings:
     root: str = ROOT
     config_dir: str = DEFAULT_CONFIG_DIR
+    config_dir_explicit: bool = False
 
 
 @dataclass
@@ -47,6 +52,12 @@ class Agent:
     name: str
     assignable: bool
     needs_image: bool
+
+
+@dataclass
+class Command:
+    name: str
+    agent: Optional[str]
 
 
 @dataclass
@@ -100,6 +111,40 @@ def discover_agents(agents_dir: str) -> List[Agent]:
                 needs_image = True
         found.append(
             Agent(name=entry[:-3], assignable=assignable, needs_image=needs_image)
+        )
+    return found
+
+
+def parse_command_agent(text: str) -> Optional[str]:
+    """Read the `agent:` value from a command's YAML frontmatter."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        match = COMMAND_AGENT_RE.match(line)
+        if match:
+            value = match.group(1).strip().strip("'\"")
+            return value or None
+    return None
+
+
+def discover_commands(commands_dir: str) -> List[Command]:
+    """Discover every commands/*.md, named by its file stem."""
+    found = []
+    if not os.path.isdir(commands_dir):
+        return found
+    for entry in sorted(os.listdir(commands_dir)):
+        if not entry.endswith(".md"):
+            continue
+        path = os.path.join(commands_dir, entry)
+        if not os.path.isfile(path):
+            continue
+        with open(path, "r", encoding="utf-8", newline="") as handle:
+            text = handle.read()
+        found.append(
+            Command(name=entry[:-3], agent=parse_command_agent(text))
         )
     return found
 
@@ -480,6 +525,210 @@ def _notify_unknown_keys(config: Config, err) -> None:
         print("Notice: ignoring unknown agent key '{}'".format(key), file=err)
 
 
+# --- Deploy ----------------------------------------------------------------
+
+
+def render_agent_text(text: str, model_spec: Optional[str]) -> str:
+    """Substitute {{MODEL}} literally and drop the `# needs:` marker."""
+    if model_spec:
+        text = text.replace("{{MODEL}}", model_spec)
+    out = []
+    for line in text.splitlines(keepends=True):
+        if line.lstrip().startswith("model:"):
+            line = NEEDS_COMMENT_RE.sub("", line)
+        out.append(line)
+    return "".join(out)
+
+
+def manifest_path(config_dir: str) -> str:
+    return os.path.join(os.path.expanduser(config_dir), MANIFEST_NAME)
+
+
+def load_manifest(config_dir: str) -> Optional[List[str]]:
+    """Return the manifest paths, or None when there is no manifest yet."""
+    path = manifest_path(config_dir)
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as exc:
+        raise ToolError("cannot read manifest {}: {}".format(path, exc)) from exc
+    if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
+        raise ToolError("manifest {} is not a JSON list of paths".format(path))
+    return data
+
+
+def save_manifest(config_dir: str, paths: List[str]) -> None:
+    path = manifest_path(config_dir)
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(paths, handle)
+        handle.write("\n")
+
+
+def _target_path(config_dir: str, relative: str) -> Optional[str]:
+    """Resolve a manifest relative path under config_dir, rejecting anything else."""
+    if not MANIFEST_PATH_RE.match(relative):
+        return None
+    base = os.path.abspath(os.path.expanduser(config_dir))
+    full = os.path.abspath(os.path.join(base, relative))
+    if os.path.commonpath([base, full]) != base:
+        return None
+    return full
+
+
+def _plan_deploy(settings: Settings, agents_list: List[Agent], config: Config):
+    """Return (writes, rows): files to write and the summary lines."""
+    writes = []
+    rows = []
+    deployed_agents = {}
+    for agent in agents_list:
+        disabled = agent.name in config.disabled
+        assignment = config.assignments.get(agent.name, "").strip()
+        deployed = not disabled and (not agent.assignable or assignment != "")
+        deployed_agents[agent.name] = deployed
+        if deployed:
+            if agent.assignable:
+                model_spec = assignment
+                right = assignment
+            else:
+                model_spec = None
+                right = "default"
+            source = os.path.join(settings.root, "agents", agent.name + ".md")
+            with open(source, "r", encoding="utf-8", newline="") as handle:
+                text = handle.read()
+            writes.append(
+                ("agents/" + agent.name + ".md", render_agent_text(text, model_spec))
+            )
+        else:
+            right = "off"
+        rows.append((agent.name, right))
+
+    commands_dir = os.path.join(settings.root, "commands")
+    for command in discover_commands(commands_dir):
+        deployed = command.agent is not None and deployed_agents.get(command.agent, False)
+        if deployed:
+            source = os.path.join(commands_dir, command.name + ".md")
+            with open(source, "r", encoding="utf-8", newline="") as handle:
+                text = handle.read()
+            writes.append(("commands/" + command.name + ".md", text))
+            rows.append((command.name, command.agent))
+        else:
+            rows.append((command.name, "off"))
+    return writes, rows
+
+
+def backup_targets(
+    root: str,
+    config_dir: str,
+    relatives: List[str],
+    timestamp: Optional[str] = None,
+) -> Optional[str]:
+    """Copy existing same-named targets into .tmp/deploy-backup-<timestamp>/."""
+    existing = []
+    for rel in relatives:
+        full = _target_path(config_dir, rel)
+        if full and os.path.isfile(full):
+            existing.append((rel, full))
+    if not existing:
+        return None
+    stamp = timestamp or datetime.now().strftime("%Y%m%d-%H%M%S")
+    backup_dir = os.path.join(root, ".tmp", "deploy-backup-" + stamp)
+    for rel, full in existing:
+        dest = os.path.join(backup_dir, *rel.split("/"))
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.copy2(full, dest)
+    return backup_dir
+
+
+def _is_default_config_dir(settings: Settings) -> bool:
+    if settings.config_dir_explicit:
+        return False
+    configured = os.path.normpath(os.path.abspath(os.path.expanduser(settings.config_dir)))
+    default = os.path.normpath(os.path.abspath(os.path.expanduser(DEFAULT_CONFIG_DIR)))
+    return configured == default
+
+
+def _apply_reload(opencode: Optional[str], runner, out) -> None:
+    binary = opencode if opencode is not None else find_opencode()
+    if not binary:
+        print("Run: opencode reload", file=out)
+        return
+    run = _default_runner if runner is None else runner
+    try:
+        proc = run([binary, "reload"])
+    except Exception:
+        print("Run: opencode reload", file=out)
+        return
+    if getattr(proc, "returncode", 1) == 0:
+        print("Reloaded opencode configuration.", file=out)
+    else:
+        print("Run: opencode reload", file=out)
+
+
+def cmd_deploy(
+    settings: Settings,
+    opencode: Optional[str] = None,
+    runner=None,
+    out=None,
+    err=None,
+    timestamp: Optional[str] = None,
+) -> int:
+    out = sys.stdout if out is None else out
+    err = sys.stderr if err is None else err
+    agents_list, _, config, _ = _load_state(settings)
+    _notify_unknown_keys(config, err)
+    config_dir = os.path.expanduser(settings.config_dir)
+
+    try:
+        old_manifest = load_manifest(config_dir)
+    except ToolError as exc:
+        print("Error: {}".format(exc), file=err)
+        return 1
+
+    writes, rows = _plan_deploy(settings, agents_list, config)
+    deployed = set(rel for rel, _ in writes)
+
+    if old_manifest is None:
+        backup_dir = backup_targets(
+            settings.root, config_dir, [rel for rel, _ in writes], timestamp
+        )
+        if backup_dir:
+            print(
+                "Backup saved to {}.".format(
+                    os.path.relpath(backup_dir, settings.root)
+                ),
+                file=err,
+            )
+
+    for rel, content in writes:
+        path = _target_path(config_dir, rel)
+        if path is None:
+            continue
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="") as handle:
+            handle.write(content)
+
+    for rel in old_manifest or []:
+        if rel in deployed:
+            continue
+        path = _target_path(config_dir, rel)
+        if path and os.path.isfile(path):
+            os.remove(path)
+
+    save_manifest(config_dir, [rel for rel, _ in writes])
+
+    for name, right in rows:
+        print("{} -> {}".format(name, right), file=out)
+
+    if _is_default_config_dir(settings):
+        _apply_reload(opencode, runner, out)
+    return 0
+
+
 # --- CLI -------------------------------------------------------------------
 
 
@@ -671,6 +920,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_enable.add_argument("agent", help="agent name")
     p_disable = sub.add_parser("disable", parents=[common], help="disable an agent")
     p_disable.add_argument("agent", help="agent name")
+    sub.add_parser(
+        "deploy",
+        parents=[common],
+        help="write agents and commands to the opencode config dir",
+    )
     return parser
 
 
@@ -680,7 +934,10 @@ def main(argv=None) -> int:
     raw_config_dir = getattr(args, "config_dir", None)
     settings = Settings(
         root=ROOT,
-        config_dir=os.path.expanduser(raw_config_dir or DEFAULT_CONFIG_DIR),
+        config_dir=os.path.abspath(
+            os.path.expanduser(raw_config_dir or DEFAULT_CONFIG_DIR)
+        ),
+        config_dir_explicit=raw_config_dir is not None,
     )
 
     if args.command == "models":
@@ -693,6 +950,8 @@ def main(argv=None) -> int:
         return cmd_enable(settings, args.agent)
     if args.command == "disable":
         return cmd_disable(settings, args.agent)
+    if args.command == "deploy":
+        return cmd_deploy(settings)
     parser.print_help()
     return 0
 

@@ -892,5 +892,343 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(third.agent, "doubt")
 
 
+class DeployTests(unittest.TestCase):
+    def setup_repo(self, tmp, conf="hands=p/org/nested#high\n"):
+        write_file(
+            os.path.join(tmp, "agents", "hands.md"),
+            "---\nmodel: {{MODEL}}\n---\nbody\n",
+        )
+        write_file(
+            os.path.join(tmp, "agents", "vision.md"),
+            "---\nmodel: {{MODEL}} # needs: image\n---\nbody\n",
+        )
+        write_file(
+            os.path.join(tmp, "agents", "mind.md"),
+            "---\nmode: all\n---\nbody\n",
+        )
+        write_file(
+            os.path.join(tmp, "commands", "start.md"),
+            "---\nagent: mind\n---\nstart body\n",
+        )
+        write_file(
+            os.path.join(tmp, "commands", "help.md"),
+            "---\nagent: hands\n---\nhelp body\n",
+        )
+        write_file(os.path.join(tmp, "agents.example"), "# template\n")
+        if conf is not None:
+            write_file(os.path.join(tmp, "agents.conf"), conf)
+
+    def deploy(self, tmp, config_dir=None, runner=None, opencode="/fake/opencode",
+               explicit=False, **kwargs):
+        if runner is None:
+            def runner(cmd):
+                raise AssertionError("opencode must not run")
+        out, err = io.StringIO(), io.StringIO()
+        config_dir = config_dir or os.path.join(tmp, "config")
+        settings = agents.Settings(
+            root=tmp,
+            config_dir=config_dir,
+            config_dir_explicit=explicit,
+        )
+        rc = agents.cmd_deploy(
+            settings, opencode=opencode, runner=runner, out=out, err=err, **kwargs
+        )
+        return rc, out.getvalue(), err.getvalue(), config_dir
+
+    def read(self, *parts):
+        with open(os.path.join(*parts), "r", encoding="utf-8", newline="") as handle:
+            return handle.read()
+
+    def test_render_agent_text_is_literal_and_removes_needs_comment(self):
+        self.assertEqual(
+            agents.render_agent_text(
+                "---\nmodel: {{MODEL}} # needs: image\n---\nbody\n",
+                "p/org/nested#high",
+            ),
+            "---\nmodel: p/org/nested#high\n---\nbody\n",
+        )
+        self.assertEqual(
+            agents.render_agent_text("---\nmode: all\n---\nbody\n", None),
+            "---\nmode: all\n---\nbody\n",
+        )
+
+    def test_deploy_renders_agents_and_commands_and_writes_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "hands=p/org/nested#high\nvision=p/model#low\n")
+            rc, out, err, config_dir = self.deploy(tmp)
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(
+                self.read(config_dir, "agents", "hands.md"),
+                "---\nmodel: p/org/nested#high\n---\nbody\n",
+            )
+            self.assertEqual(
+                self.read(config_dir, "agents", "vision.md"),
+                "---\nmodel: p/model#low\n---\nbody\n",
+            )
+            self.assertEqual(
+                self.read(config_dir, "agents", "mind.md"),
+                "---\nmode: all\n---\nbody\n",
+            )
+            self.assertEqual(
+                self.read(config_dir, "commands", "start.md"),
+                "---\nagent: mind\n---\nstart body\n",
+            )
+            self.assertEqual(
+                self.read(config_dir, "commands", "help.md"),
+                "---\nagent: hands\n---\nhelp body\n",
+            )
+            self.assertEqual(
+                agents.load_manifest(config_dir),
+                [
+                    "agents/hands.md",
+                    "agents/mind.md",
+                    "agents/vision.md",
+                    "commands/help.md",
+                    "commands/start.md",
+                ],
+            )
+            lines = out.splitlines()
+            self.assertIn("hands -> p/org/nested#high", lines)
+            self.assertIn("mind -> default", lines)
+            self.assertIn("vision -> p/model#low", lines)
+            self.assertIn("help -> hands", lines)
+            self.assertIn("start -> mind", lines)
+            self.assertNotIn("restart", out.lower())
+
+    def test_disabled_agent_and_its_command_are_removed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "hands=p/model\ndisabled=mind\n")
+            rc, out, err, config_dir = self.deploy(tmp)
+            self.assertEqual(rc, 0, err)
+            self.assertFalse(os.path.exists(os.path.join(config_dir, "agents", "mind.md")))
+            self.assertFalse(os.path.exists(os.path.join(config_dir, "commands", "start.md")))
+            self.assertTrue(os.path.exists(os.path.join(config_dir, "agents", "hands.md")))
+            self.assertTrue(os.path.exists(os.path.join(config_dir, "commands", "help.md")))
+            self.assertIn("mind -> off", out.splitlines())
+
+            # Deploy with mind on, then off again: the manifest tracks removal.
+            write_file(os.path.join(tmp, "agents.conf"), "hands=p/model\n")
+            rc, _, err, config_dir = self.deploy(tmp)
+            self.assertEqual(rc, 0, err)
+            self.assertTrue(os.path.exists(os.path.join(config_dir, "agents", "mind.md")))
+            self.assertTrue(os.path.exists(os.path.join(config_dir, "commands", "start.md")))
+            write_file(os.path.join(tmp, "agents.conf"), "hands=p/model\ndisabled=mind\n")
+            rc, _, err, config_dir = self.deploy(tmp)
+            self.assertEqual(rc, 0, err)
+            self.assertFalse(os.path.exists(os.path.join(config_dir, "agents", "mind.md")))
+            self.assertFalse(os.path.exists(os.path.join(config_dir, "commands", "start.md")))
+
+    def test_ownership_unmanaged_untouched_and_manifest_entry_removed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "hands=p/model\n")
+            config_dir = os.path.join(tmp, "config")
+            write_file(os.path.join(config_dir, "agents", "unmanaged.md"), "keep me\n")
+            write_file(os.path.join(config_dir, "agents", "old.md"), "stale\n")
+            # Same-named source (vision) but not deployed and not in manifest.
+            write_file(os.path.join(config_dir, "agents", "vision.md"), "local copy\n")
+            agents.save_manifest(config_dir, ["agents/old.md"])
+
+            rc, out, err, _ = self.deploy(tmp, config_dir=config_dir)
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(self.read(config_dir, "agents", "unmanaged.md"), "keep me\n")
+            self.assertEqual(self.read(config_dir, "agents", "vision.md"), "local copy\n")
+            self.assertFalse(os.path.exists(os.path.join(config_dir, "agents", "old.md")))
+            self.assertEqual(
+                agents.load_manifest(config_dir),
+                ["agents/hands.md", "agents/mind.md", "commands/help.md", "commands/start.md"],
+            )
+            self.assertIn("vision -> off", out.splitlines())
+
+    def test_unrelated_files_in_agents_and_commands_survive_every_deploy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "hands=p/model\n")
+            config_dir = os.path.join(tmp, "config")
+            write_file(os.path.join(config_dir, "agents", "custom.md"), "keep agent\n")
+            write_file(os.path.join(config_dir, "commands", "custom.md"), "keep command\n")
+
+            # No manifest yet.
+            rc, _, err, _ = self.deploy(tmp, config_dir=config_dir, timestamp="t1")
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(self.read(config_dir, "agents", "custom.md"), "keep agent\n")
+            self.assertEqual(self.read(config_dir, "commands", "custom.md"), "keep command\n")
+            self.assertNotIn(
+                "agents/custom.md", agents.load_manifest(config_dir)
+            )
+            self.assertNotIn(
+                "commands/custom.md", agents.load_manifest(config_dir)
+            )
+
+            # With a manifest and a removal in progress.
+            write_file(os.path.join(tmp, "agents.conf"), "hands=p/model\ndisabled=hands\n")
+            rc, _, err, _ = self.deploy(tmp, config_dir=config_dir, timestamp="t2")
+            self.assertEqual(rc, 0, err)
+            self.assertFalse(os.path.exists(os.path.join(config_dir, "agents", "hands.md")))
+            self.assertEqual(self.read(config_dir, "agents", "custom.md"), "keep agent\n")
+            self.assertEqual(self.read(config_dir, "commands", "custom.md"), "keep command\n")
+
+    def test_manifest_entries_outside_config_dir_are_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "hands=p/model\n")
+            config_dir = os.path.join(tmp, "config")
+            outside = os.path.join(tmp, "outside.md")
+            write_file(outside, "do not touch\n")
+            write_file(os.path.join(config_dir, "agents", "old.md"), "stale\n")
+            agents.save_manifest(
+                config_dir,
+                [
+                    "../outside.md",
+                    "agents/../../outside.md",
+                    outside,
+                    "agents/old.md",
+                ],
+            )
+
+            rc, _, err, _ = self.deploy(tmp, config_dir=config_dir)
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(self.read(outside), "do not touch\n")
+            self.assertFalse(os.path.exists(os.path.join(config_dir, "agents", "old.md")))
+            self.assertEqual(
+                agents.load_manifest(config_dir),
+                [
+                    "agents/hands.md",
+                    "agents/mind.md",
+                    "commands/help.md",
+                    "commands/start.md",
+                ],
+            )
+
+    def test_first_run_backup_copies_same_named_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "hands=p/model\n")
+            config_dir = os.path.join(tmp, "config")
+            write_file(os.path.join(config_dir, "agents", "hands.md"), "OLD hands\n")
+            write_file(os.path.join(config_dir, "commands", "start.md"), "OLD start\n")
+
+            rc, out, err, _ = self.deploy(tmp, config_dir=config_dir, timestamp="20261224-000000")
+            self.assertEqual(rc, 0, err)
+            backup = os.path.join(tmp, ".tmp", "deploy-backup-20261224-000000")
+            self.assertEqual(self.read(backup, "agents", "hands.md"), "OLD hands\n")
+            self.assertEqual(self.read(backup, "commands", "start.md"), "OLD start\n")
+            self.assertEqual(
+                self.read(config_dir, "agents", "hands.md"),
+                "---\nmodel: p/model\n---\nbody\n",
+            )
+
+            # With the manifest in place, a later deploy makes no backup.
+            rc, _, err, _ = self.deploy(tmp, config_dir=config_dir, timestamp="20261224-000001")
+            self.assertEqual(rc, 0, err)
+            self.assertFalse(
+                os.path.exists(os.path.join(tmp, ".tmp", "deploy-backup-20261224-000001"))
+            )
+
+    def test_first_run_without_same_named_files_makes_no_backup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "hands=p/model\n")
+            rc, _, err, _ = self.deploy(tmp, timestamp="20261224-000000")
+            self.assertEqual(rc, 0, err)
+            self.assertFalse(os.path.exists(os.path.join(tmp, ".tmp", "deploy-backup-20261224-000000")))
+
+    def test_manifest_round_trip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "hands=p/model\n")
+            rc, _, err, config_dir = self.deploy(tmp)
+            self.assertEqual(rc, 0, err)
+            manifest_file = os.path.join(config_dir, ".opencode-agents.manifest")
+            first = self.read(manifest_file)
+            rc, _, err, _ = self.deploy(tmp)
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(self.read(manifest_file), first)
+            self.assertEqual(
+                agents.load_manifest(config_dir),
+                ["agents/hands.md", "agents/mind.md", "commands/help.md", "commands/start.md"],
+            )
+            self.assertIsNone(agents.load_manifest(os.path.join(tmp, "nowhere")))
+
+    def test_command_without_agent_frontmatter_is_not_deployed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "hands=p/model\n")
+            write_file(
+                os.path.join(tmp, "commands", "orphan.md"),
+                "---\ndescription: naked command\n---\nbody\n",
+            )
+            rc, out, err, config_dir = self.deploy(tmp)
+            self.assertEqual(rc, 0, err)
+            self.assertFalse(os.path.exists(os.path.join(config_dir, "commands", "orphan.md")))
+            self.assertIn("orphan -> off", out.splitlines())
+
+    def test_reload_runs_for_default_config_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "hands=p/model\n")
+            home = os.path.join(tmp, "home")
+            default_dir = os.path.join(home, ".config", "opencode")
+            calls = []
+
+            def runner(cmd):
+                calls.append(cmd)
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+            with mock.patch.dict(os.environ, {"HOME": home}):
+                rc, out, err, _ = self.deploy(
+                    tmp, config_dir=default_dir, runner=runner, opencode="/fake/opencode"
+                )
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(calls, [["/fake/opencode", "reload"]])
+            self.assertIn("Reloaded opencode configuration.", out)
+            self.assertNotIn("restart", out.lower())
+            self.assertTrue(os.path.exists(os.path.join(default_dir, "agents", "hands.md")))
+
+    def test_explicit_config_dir_never_reloads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "hands=p/model\n")
+            home = os.path.join(tmp, "home")
+            default_dir = os.path.join(home, ".config", "opencode")
+            with mock.patch.dict(os.environ, {"HOME": home}):
+                # Same path as the default, but passed explicitly via --config-dir.
+                rc, out, err, _ = self.deploy(
+                    tmp, config_dir=default_dir, explicit=True
+                )
+            self.assertEqual(rc, 0, err)
+            self.assertNotIn("Reloaded", out)
+            self.assertNotIn("opencode reload", out)
+
+    def test_reload_failure_and_missing_opencode_print_manual_command(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "hands=p/model\n")
+            home = os.path.join(tmp, "home")
+            default_dir = os.path.join(home, ".config", "opencode")
+
+            def failing(cmd):
+                return SimpleNamespace(returncode=1, stdout="", stderr="boom")
+
+            with mock.patch.dict(os.environ, {"HOME": home}):
+                rc, out, err, _ = self.deploy(
+                    tmp, config_dir=default_dir, runner=failing, opencode="/fake/opencode"
+                )
+            self.assertEqual(rc, 0, err)
+            self.assertIn("Run: opencode reload", out)
+            self.assertNotIn("Reloaded", out)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "hands=p/model\n")
+            home = os.path.join(tmp, "home")
+            default_dir = os.path.join(home, ".config", "opencode")
+            with mock.patch.dict(os.environ, {"HOME": home}), mock.patch.object(
+                agents, "find_opencode", return_value=None
+            ):
+                rc, out, err, _ = self.deploy(
+                    tmp, config_dir=default_dir, opencode=None
+                )
+            self.assertEqual(rc, 0, err)
+            self.assertIn("Run: opencode reload", out)
+            self.assertNotIn("restart", out.lower())
+
+    def test_parser_accepts_deploy_with_config_dir(self):
+        parser = agents.build_parser()
+        first = parser.parse_args(["deploy", "--config-dir", "/x"])
+        self.assertEqual((first.command, first.config_dir), ("deploy", "/x"))
+        second = parser.parse_args(["--config-dir", "/y", "deploy"])
+        self.assertEqual((second.command, second.config_dir), ("deploy", "/y"))
+
+
 if __name__ == "__main__":
     unittest.main()

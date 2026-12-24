@@ -1,2 +1,3 @@
-models
+agents.conf
 .tmp/
+__pycache__/
