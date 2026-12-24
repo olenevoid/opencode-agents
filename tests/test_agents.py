@@ -1908,19 +1908,28 @@ class InstallerTests(unittest.TestCase):
                 "---\nmode: all\n---\nbody\n",
             )
             config_dir = os.path.join(tmp, "config")
+            home_dir = os.path.join(tmp, "home")
+            os.makedirs(home_dir)
             proc = subprocess.run(
                 ["bash", os.path.join(tmp, "install.sh"), "--config-dir", config_dir],
                 cwd=tmp,
+                env=dict(os.environ, HOME=home_dir),
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn("mind -> default", proc.stdout)
+            self.assertIn(
+                "No terminal: skipped adding the opencode-agents launcher.",
+                proc.stdout,
+            )
             self.assertNotIn("Permission denied", proc.stderr)
             self.assertTrue(
                 os.path.isfile(os.path.join(config_dir, "agents", "mind.md"))
             )
+            self.assertEqual(os.listdir(home_dir), [])
 
 
 if __name__ == "__main__":
