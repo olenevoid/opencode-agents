@@ -65,7 +65,7 @@ Do:
 Done when:
 
 - Tests pass.
-- The scratch check passes: first reset the scratch project (delete its `.opencode/opencode.jsonc` and its trial agents, so the phase 1 experiments do not interfere), then deploy with `--config-dir .tmp/spike/.opencode` and run `opencode --standalone debug agents` from `.tmp/spike`. It lists `mind` and `hands`, and `hands` has the expected model.
+- The scratch check passes: first reset the scratch project (delete its `.opencode/opencode.jsonc` and its trial agents, so the phase 1 experiments do not interfere), then deploy with `--config-dir .tmp/spike/.opencode` and run `opencode --standalone debug agents` from `.tmp/spike`. It lists `mind` and `hands`. The scratch copies merge with the globally deployed ones, so read only the appended block of their rules (`docs/v2-facts.md` item 12), and record which `model` the merged `hands` shows.
 - The live config dir is unchanged.
 
 ## 2.4 Interactive UI

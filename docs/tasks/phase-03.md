@@ -2,7 +2,7 @@
 
 Read first: `docs/SPEC.md` (sections 3, 5 and 6, decisions D4 to D10 and D15), `docs/v2-facts.md`, `docs/PLAN.md` (ground rules and names).
 
-Check every agent file by rendering it into the scratch project and running `opencode --standalone debug agents` from inside it. Nothing in this phase writes to the live `~/.config/opencode/`.
+Check every agent file by rendering it into the scratch project and running `opencode --standalone debug agents` from inside it. Nothing in this phase writes to the live `~/.config/opencode/`. The scratch `mind` merges with the globally deployed one: read only the appended block of its rules (`docs/v2-facts.md` item 12). `craft`, `vision` and `doubt` are not deployed globally, so their scratch copies are clean.
 
 - [ ] 3.1 Add the `vision` agent
 - [ ] 3.2 Add the `doubt` agent

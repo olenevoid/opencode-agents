@@ -6,7 +6,7 @@ The migration is correct. `agents/hands.md` and `agents/mind.md` are not touched
 
 - [x] F1 Rewrite "Consequences for the plan" against the SPEC as committed
 - [x] F2 Record two permission facts that phase 3 depends on
-- [ ] F3 Correct two claims in `docs/PLAN.md` about reload
+- [x] F3 Correct two claims in `docs/PLAN.md` about reload
 
 ## F1 Consequences vs. SPEC
 
