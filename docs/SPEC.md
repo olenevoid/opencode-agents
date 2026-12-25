@@ -99,6 +99,7 @@ Agent discovery: every `agents/*.md`, named by its file. Each file's frontmatter
   - No `model:` line: the agent starts on the model picked in opencode (`mind`).
   - A fixed `model: provider/model`: the tool leaves the line alone.
 - `# needs: image` on the `model:` line: the model must accept image input.
+- Agent files are read as UTF-8; a leading UTF-8 BOM is accepted and is not written to the deployed file.
 
 A fixed-model agent is not assignable: `set` refuses it. An agent without a `model:` line can be assigned; with its switch off and an assignment present, the deploy inserts `model: <assignment>`.
 
@@ -182,6 +183,7 @@ An agent is deployed when it is enabled and either its switch is on, it has a fi
 - The `mode:` line of every written file carries the effective mode. An existing top-level `mode:` line in the frontmatter gets the new value. A file without one gets `mode: <value>` directly after the opening `---`.
 - An agent without a `model:` line that needs one (switch off, assignment present) gets `model: <assignment>` in the same place, after a `mode:` line when both are inserted.
 - It is rendered to `<config>/agents/<name>.md`. `{{MODEL}}` is replaced by plain text substitution, never by a sed program built from data. The `# needs:` comment is removed. The prompt body is never changed.
+- When a rendered agent file still holds `{{MODEL}}` (the tool could not read its frontmatter), deploy writes it anyway and prints to stderr: `Warning: <agent>: agents/<agent>.md has no frontmatter the tool can read; deployed as written, {{MODEL}} not replaced.` The summary row is unchanged.
 - A command is deployed to `<config>/commands/<name>.md`, only while the agent named in its `agent:` frontmatter is deployed.
 - Ownership: a deployed file is ours if it is in the manifest, or its name matches a current source file. A file is removed only if it is in the manifest and no longer deployed. Nothing else is touched or removed.
 - Manifest: `<config>/.opencode-agents.manifest`, a JSON list of deployed paths, rewritten on every deploy. Phase 1 confirmed opencode ignores it.

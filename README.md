@@ -218,7 +218,7 @@ On OpenCode v2.2.0 the background service keeps old agent files until `opencode 
 
 ## Adding your own agent
 
-An agent is a markdown file in `agents/`, named by its filename, with V2 frontmatter: `description`, `mode`, `model` (optional) and `permissions`. The `mode:` line is the default mode; the `mode` setting overrides it for an agent in `./agents.py`.
+An agent is a markdown file in `agents/`, named by its filename, with V2 frontmatter: `description`, `mode`, `model` (optional) and `permissions`. The `mode:` line is the default mode; the `mode` setting overrides it for an agent in `./agents.py`. The frontmatter must open on the first line and close with `---`; a blank line above it or a missing closing fence leaves it unread, while a UTF-8 BOM is accepted.
 
 The `model:` line has one of three shapes:
 

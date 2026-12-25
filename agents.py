@@ -104,17 +104,23 @@ class Catalog:
 # --- Agents and config -----------------------------------------------------
 
 
+def _frontmatter_close(lines: List[str]) -> Optional[int]:
+    """Index of the closing fence, or None when the frontmatter is unreadable."""
+    if not lines or lines[0].strip() != "---":
+        return None
+    for index in range(1, len(lines)):
+        if lines[index].strip() == "---":
+            return index
+    return None
+
+
 def _frontmatter_lines(text: str) -> List[str]:
     """Return the lines strictly between the frontmatter fences."""
     lines = text.splitlines()
-    if not lines or lines[0].strip() != "---":
+    close = _frontmatter_close(lines)
+    if close is None:
         return []
-    out = []
-    for line in lines[1:]:
-        if line.strip() == "---":
-            return out
-        out.append(line)
-    return []
+    return lines[1:close]
 
 
 def _parse_frontmatter_scalar(raw: str) -> str:
@@ -143,7 +149,7 @@ def discover_agents(agents_dir: str) -> List[Agent]:
         path = os.path.join(agents_dir, entry)
         if not os.path.isfile(path):
             continue
-        with open(path, "r", encoding="utf-8") as handle:
+        with open(path, "r", encoding="utf-8-sig") as handle:
             text = handle.read()
         model_shape = "none"
         model_value = None
@@ -789,13 +795,7 @@ def render_agent_text(
     if model_action == "set" and model_spec is None:
         model_action = "keep"
     lines = text.splitlines(keepends=True)
-    if not lines or lines[0].strip() != "---":
-        return text
-    close = None
-    for index in range(1, len(lines)):
-        if lines[index].strip() == "---":
-            close = index
-            break
+    close = _frontmatter_close(lines)
     if close is None:
         return text
 
@@ -872,8 +872,16 @@ def _target_path(config_dir: str, relative: str) -> Optional[str]:
     return full
 
 
-def _plan_deploy(settings: Settings, agents_list: List[Agent], config: Config):
-    """Return (writes, rows): files to write and the summary lines."""
+def _plan_deploy(
+    settings: Settings, agents_list: List[Agent], config: Config, err=None
+):
+    """Return (writes, rows): files to write and the summary lines.
+
+    Warns on err (stderr by default) when a deployed agent file has no readable
+    frontmatter and its rendered text still holds {{MODEL}}.
+    """
+    if err is None:
+        err = sys.stderr
     writes = []
     rows = []
     deployed_agents = {}
@@ -890,7 +898,7 @@ def _plan_deploy(settings: Settings, agents_list: List[Agent], config: Config):
         if deployed:
             mode = effective_mode(agent, config)
             source = os.path.join(settings.root, "agents", agent.name + ".md")
-            with open(source, "r", encoding="utf-8", newline="") as handle:
+            with open(source, "r", encoding="utf-8-sig", newline="") as handle:
                 text = handle.read()
             if agent.model_shape == "fixed":
                 rendered = render_agent_text(
@@ -907,6 +915,16 @@ def _plan_deploy(settings: Settings, agents_list: List[Agent], config: Config):
                     text, assignment, mode=mode, model_action="set"
                 )
                 right = assignment
+            if (
+                _frontmatter_close(text.splitlines()) is None
+                and "{{MODEL}}" in rendered
+            ):
+                print(
+                    "Warning: {}: agents/{}.md has no frontmatter the tool can "
+                    "read; deployed as written, ".format(agent.name, agent.name)
+                    + "{{MODEL}} not replaced.",
+                    file=err,
+                )
             writes.append(("agents/" + agent.name + ".md", rendered))
         elif disabled:
             right = "off"
@@ -1000,7 +1018,7 @@ def cmd_deploy(
         print("Error: {}".format(exc), file=err)
         return 1
 
-    writes, rows = _plan_deploy(settings, agents_list, config)
+    writes, rows = _plan_deploy(settings, agents_list, config, err)
     deployed = set(rel for rel, _ in writes)
 
     if old_manifest is None:

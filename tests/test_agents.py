@@ -62,6 +62,21 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(by_name["mind"].mode, "all")
             self.assertIsNone(by_name["worker"].mode)
 
+    def test_discover_agents_accepts_utf8_bom(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            agents_dir = os.path.join(tmp, "agents")
+            write_file(
+                os.path.join(agents_dir, "bom.md"),
+                "\ufeff---\nmode: subagent\nmodel: {{MODEL}}  # needs: image\n"
+                "---\nbody\n",
+            )
+
+            found = agents.discover_agents(agents_dir)
+            self.assertEqual([a.name for a in found], ["bom"])
+            self.assertEqual(found[0].mode, "subagent")
+            self.assertEqual(found[0].model_shape, "placeholder")
+            self.assertTrue(found[0].needs_image)
+
 
 class ConfigTests(unittest.TestCase):
     def test_load_and_roundtrip(self):
@@ -1016,6 +1031,76 @@ class DeploySettingsTests(unittest.TestCase):
                 self.read(config_dir, "agents", "craft.md"),
                 "---\nmode: subagent\nmodel: not-a-model\n---\nbody\n",
             )
+
+    def test_deploy_reads_utf8_bom_and_drops_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_file(
+                os.path.join(tmp, "agents", "bom.md"),
+                "\ufeff---\nmode: subagent\nmodel: {{MODEL}}\n---\nbody\n",
+            )
+            rc, out, err, config_dir = self.deploy(tmp, "bom=p/bom#low\n")
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(err, "")
+            self.assertEqual(
+                self.read(config_dir, "agents", "bom.md"),
+                "---\nmode: subagent\nmodel: p/bom#low\n---\nbody\n",
+            )
+            self.assertEqual(out.splitlines(), ["bom -> p/bom#low"])
+
+    def test_deploy_warns_when_closing_fence_is_missing(self):
+        original = "---\nmode: subagent\nmodel: {{MODEL}}\nbody\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            write_file(os.path.join(tmp, "agents", "unclosed.md"), original)
+            rc, out, err, config_dir = self.deploy(
+                tmp,
+                "unclosed=p/unclosed#low\n"
+                "unclosed.use_selected_model=false\n",
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                err.splitlines(),
+                [
+                    "Warning: unclosed: agents/unclosed.md has no frontmatter the tool can read; deployed as written, {{MODEL}} not replaced.",
+                ],
+            )
+            self.assertEqual(
+                self.read(config_dir, "agents", "unclosed.md"), original
+            )
+            self.assertEqual(out.splitlines(), ["unclosed -> p/unclosed#low"])
+
+    def test_deploy_warns_when_blank_line_precedes_fence(self):
+        original = "\n---\nmode: subagent\nmodel: {{MODEL}}\n---\nbody\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            write_file(os.path.join(tmp, "agents", "blank.md"), original)
+            rc, out, err, config_dir = self.deploy(
+                tmp,
+                "blank=p/blank\nblank.use_selected_model=false\n",
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                err.splitlines(),
+                [
+                    "Warning: blank: agents/blank.md has no frontmatter the tool can read; deployed as written, {{MODEL}} not replaced.",
+                ],
+            )
+            self.assertEqual(self.read(config_dir, "agents", "blank.md"), original)
+            self.assertEqual(out.splitlines(), ["blank -> p/blank"])
+
+    def test_deploy_no_warning_when_body_mentions_placeholder(self):
+        body = "The prompt documents {{MODEL}} without replacing it.\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            write_file(
+                os.path.join(tmp, "agents", "doc.md"),
+                "---\nmode: subagent\nmodel: {{MODEL}}\n---\n" + body,
+            )
+            rc, out, err, config_dir = self.deploy(tmp, "doc=p/doc#low\n")
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(err, "")
+            self.assertEqual(
+                self.read(config_dir, "agents", "doc.md"),
+                "---\nmode: subagent\nmodel: p/doc#low\n---\n" + body,
+            )
+            self.assertEqual(out.splitlines(), ["doc -> p/doc#low"])
 
 
 class CatalogTests(unittest.TestCase):
