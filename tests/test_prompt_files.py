@@ -69,6 +69,16 @@ def prompt_path(directory, name):
     return os.path.join(directory, name + ".md")
 
 
+WORKFLOW_START = "<!-- opencode-agents:workflow:start -->"
+WORKFLOW_END = "<!-- opencode-agents:workflow:end -->"
+
+
+def workflow_block(text):
+    start = text.index(WORKFLOW_START) + len(WORKFLOW_START)
+    end = text.index(WORKFLOW_END, start)
+    return text[start:end]
+
+
 def spec_gate_bullets():
     with open(SPEC_PATH, "r", encoding="utf-8") as handle:
         lines = handle.read().splitlines()
@@ -223,8 +233,63 @@ class PromptFileContractTests(unittest.TestCase):
             "A question, an idea or a bug report gets an answer and a plan, never a patch."
         )
         self.assertIn(gate_sentence, body)
+        self.assertIn(
+            "Visual generation (images, renders, ComfyUI, Blender) "
+            "goes to `vision` as a single job, under the same gate.",
+            body,
+        )
+        self.assertIn("which language agents should reply in", body)
+        self.assertIn("English is the default", body)
+        self.assertIn("# Language", body)
+        self.assertIn(
+            "Reply in <Language>. Code, code comments and commit messages stay in English.",
+            body,
+        )
+        self.assertIn("23:00-02:00", body)
+        self.assertIn(
+            "from its start to midnight, and from midnight to its end", body
+        )
+        self.assertIn("Why: the LLM provider charges more inside this window.", body)
+        self.assertIn(
+            "Paused for peak hours: X done, Y to go, resuming after HH:MM", body
+        )
+        self.assertIn("/update", body)
         with open(prompt_path(COMMANDS_DIR, "start"), "r", encoding="utf-8") as handle:
             self.assertNotIn("docs/reviews", handle.read())
+
+    def test_workflow_block_identical_in_start_and_update(self):
+        with open(prompt_path(COMMANDS_DIR, "start"), "r", encoding="utf-8") as handle:
+            start_text = handle.read()
+        with open(prompt_path(COMMANDS_DIR, "update"), "r", encoding="utf-8") as handle:
+            update_text = handle.read()
+        for text in (start_text, update_text):
+            self.assertEqual(text.count(WORKFLOW_START), 1)
+            self.assertEqual(text.count(WORKFLOW_END), 1)
+        self.assertEqual(workflow_block(start_text), workflow_block(update_text))
+        block = workflow_block(start_text)
+        self.assertIn("Discuss first.", block)
+        self.assertIn(
+            "Visual generation (images, renders, ComfyUI, Blender) "
+            "goes to `vision` as a single job, under the same gate.",
+            block,
+        )
+        self.assertIn("Docs: `docs/SPEC.md`", block)
+
+    def test_update_command(self):
+        frontmatter, body = parse_prompt(prompt_path(COMMANDS_DIR, "update"))
+        self.assertEqual(frontmatter.get("agent"), "mind")
+        self.assertEqual(
+            frontmatter.get("description"),
+            "Update an existing AGENTS.md to the current template",
+        )
+        self.assertIn("not scaffolding", body)
+        self.assertIn("No `AGENTS.md` in the project root", body)
+        self.assertIn("name `/start`", body)
+        self.assertIn("Create nothing", body)
+        self.assertIn('Replace it? [y/N]', body)
+        self.assertIn("byte for byte", body)
+        for section in ("Project Info", "Standards", "Peak Hours", "Subagents", "Language"):
+            self.assertIn("# " + section, body)
 
     def test_prompt_body_line_targets(self):
         # Body lines are the lines after the closing fence, with leading and

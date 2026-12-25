@@ -7,7 +7,7 @@ Nothing in this phase writes to the live `~/.config/opencode/`. opencode behavio
 - [x] 5.1 Tool core: settings, validation, deploy, scratch facts
 - [x] 5.2 Tool interface: commands, `list`, screens
 - [x] 5.3 Prompts: `vision`, the language rule, `mind`
-- [ ] 5.4 `/start`: markers, peak hours, language; the new `/update`
+- [x] 5.4 `/start`: markers, peak hours, language; the new `/update`
 - [ ] 5.5 Docs: spec and both READMEs
 
 ## Decisions
@@ -263,6 +263,8 @@ Done when:
 - A dry run of `/update` on three scratch copies of an `AGENTS.md` (marked, unmarked with `# Workflow`, without `# Workflow`) ends with the expected file each time. Transcripts go under `.tmp/` and are named in the task notes.
 - A dry run of `/start` in a scratch directory writes the marked block and asks the peak-hours and language questions as written.
 - If no model run is possible, say so in the task notes and check the steps by reading them against the expected files.
+
+Notes: Dry runs on opencode v2.4.6 with `opencode --standalone run --agent build --auto`, the command body pasted as the prompt, under `.tmp/task54/` (transcripts in `.tmp/task54/transcripts/`). `/start` (`start-proj2`, `start-body.out`/`.err`): wrote `docs/`, `.tmp/`, `.gitignore` and `AGENTS.md` with the marked `# Workflow` block, and asked the peak-hours and language questions. `/update` on a marked `AGENTS.md` with extra user sections and text outside the markers (`update-a`, `update-a.out`/`.err`): only the text between the markers changed; everything outside stayed byte-identical. `/update` on an unmarked file from the old `/start` (`update-b`, `update-b-turn1.out`/`.err` then `update-b-turn2.out`/`.err`): asked "Replace it? [y/N]" once, then with "y" replaced the `# Workflow` body with the marked block and left the other sections unchanged. `/update` on a hand-written file without `# Workflow` (`update-c`, `update-c.out`/`.err`): appended `# Workflow` with the marked block, existing content unchanged. `/update` with no `AGENTS.md` (`update-missing`, `update-missing.out`/`.err`): named `/start` and created nothing. A `/start` run that passed `/start` as the prompt (`start-proj`, `start-run1.out`/`.err`) gave the same block and questions. No live `~/.config/opencode/` was written. The review reworded the `/start` peak-hours opening, put the `Why:` line directly under the window line and moved the midnight wording into the `# Peak Hours` section; it also removed the `# Workflow` bullet from `/update`'s lead-in. The block text and the file outcomes above are unchanged.
 
 ## 5.5 Docs: spec and both READMEs
 
