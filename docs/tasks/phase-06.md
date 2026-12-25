@@ -7,7 +7,7 @@ Nothing in this phase writes to the live `~/.config/opencode/`. opencode behavio
 - [x] 6.1 `insight`: rename and rewrite `doubt.md`
 - [x] 6.2 `mind`: root edit rights, consults, phase-file wording
 - [x] 6.3 Commands: `/update` migration, `/start` on `docs/phases/`, de-slop
-- [ ] 6.4 Tests and tool: allowlists, names, migration checks
+- [x] 6.4 Tests and tool: allowlists, names, migration checks
 - [ ] 6.5 READMEs: the preferred flow and per-agent model guidance
 - [ ] 6.6 SPEC and PLAN: record the decisions
 
