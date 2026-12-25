@@ -247,6 +247,13 @@ class PromptFileContractTests(unittest.TestCase):
         )
         self.assertIn("23:00-02:00", body)
         self.assertIn(
+            "with the user's window in place of `18:00-22:00`, "
+            "the window's end in place of `HH:MM`, "
+            "and the `23:00-02:00` example kept as written",
+            body,
+        )
+        self.assertNotIn("adjusting the times", body)
+        self.assertIn(
             "from its start to midnight, and from midnight to its end", body
         )
         self.assertIn("Why: the LLM provider charges more inside this window.", body)
