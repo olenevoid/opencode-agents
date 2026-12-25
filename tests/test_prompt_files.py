@@ -320,7 +320,7 @@ class PromptFileContractTests(unittest.TestCase):
         self.assertIn("the phase file in `docs/phases/`", block)
         self.assertIn("reviewed by `insight`", block)
         self.assertIn(
-            "`docs/phases/` (phase files; `phase-NN-fixes.md` holds fix tasks)",
+            "`docs/phases/` (phase files; `docs/tasks/` in projects that have not migrated; `phase-NN-fixes.md` holds fix tasks)",
             block,
         )
 
@@ -354,7 +354,10 @@ class PromptFileContractTests(unittest.TestCase):
         block = workflow_block(body)
         self.assertIn("the phase file in `docs/phases/`", block)
         self.assertIn("reviewed by `insight`", block)
-        self.assertIn("`docs/phases/` (phase files; `phase-NN-fixes.md` holds fix tasks)", block)
+        self.assertIn(
+            "`docs/phases/` (phase files; `docs/tasks/` in projects that have not migrated; `phase-NN-fixes.md` holds fix tasks)",
+            block,
+        )
         self.assertIn("Write `AGENTS.md` yourself", body)
         self.assertIn("show its `git diff`", body)
         self.assertIn("not project code", body)

@@ -17,7 +17,7 @@ Create the optional coordination structure in the current directory. This is sca
 
      When `mind` is available, implementation starts only on an explicit go. `mind` works through the phase file in `docs/phases/` one task at a time, each task implemented and reviewed by separate workers, and each finished phase reviewed by `insight`. Visual generation (images, renders, ComfyUI, Blender) goes to `vision` as a single job, under the same gate.
 
-     Docs: `docs/SPEC.md` (the spec), `docs/PLAN.md` (phases and status), `docs/phases/` (phase files; `phase-NN-fixes.md` holds fix tasks).
+     Docs: `docs/SPEC.md` (the spec), `docs/PLAN.md` (phases and status), `docs/phases/` (phase files; `docs/tasks/` in projects that have not migrated; `phase-NN-fixes.md` holds fix tasks).
      <!-- opencode-agents:workflow:end -->
      ```
    - `# Standards` — placeholder for project-specific conventions.
