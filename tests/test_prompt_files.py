@@ -226,14 +226,33 @@ class PromptFileContractTests(unittest.TestCase):
                     self.assertNotIn("hands", text.lower(), path)
 
     def test_no_file_mentions_retired_reviewer_name(self):
-        # Split so a search for the old name finds only agents' content.
-        old_name = "dou" + "bt"
-        for root, _, files in os.walk(AGENTS_DIR):
-            for name in sorted(files):
-                path = os.path.join(root, name)
-                with open(path, "r", encoding="utf-8") as handle:
-                    text = handle.read()
-                self.assertNotIn(old_name, text.lower(), path)
+        # Built at runtime so the old name appears in no source file and does
+        # not fold into a string constant in a bytecode cache.
+        old_name = "".join(("dou", "bt"))
+        for directory in (AGENTS_DIR, COMMANDS_DIR):
+            for root, _, files in os.walk(directory):
+                for name in sorted(files):
+                    path = os.path.join(root, name)
+                    with open(path, "r", encoding="utf-8") as handle:
+                        text = handle.read()
+                    self.assertNotIn(old_name, text.lower(), path)
+
+    def test_mind_edit_allows_are_the_three_in_order(self):
+        frontmatter, _ = parse_prompt(prompt_path(AGENTS_DIR, "mind"))
+        edits = [
+            permission
+            for permission in frontmatter["permissions"]
+            if permission.get("action") == "edit"
+        ]
+        self.assertEqual(
+            edits,
+            [
+                {"action": "edit", "resource": "*", "effect": "deny"},
+                {"action": "edit", "resource": "docs/**", "effect": "allow"},
+                {"action": "edit", "resource": "AGENTS.md", "effect": "allow"},
+                {"action": "edit", "resource": ".gitignore", "effect": "allow"},
+            ],
+        )
 
     def test_start_command(self):
         frontmatter, body = parse_prompt(prompt_path(COMMANDS_DIR, "start"))
@@ -298,6 +317,12 @@ class PromptFileContractTests(unittest.TestCase):
             block,
         )
         self.assertIn("Docs: `docs/SPEC.md`", block)
+        self.assertIn("the phase file in `docs/phases/`", block)
+        self.assertIn("reviewed by `insight`", block)
+        self.assertIn(
+            "`docs/phases/` (phase files; `phase-NN-fixes.md` holds fix tasks)",
+            block,
+        )
 
     def test_update_command(self):
         frontmatter, body = parse_prompt(prompt_path(COMMANDS_DIR, "update"))
@@ -480,7 +505,7 @@ class PromptFileContractTests(unittest.TestCase):
         # not break this test.
         phrases = [
             "is not a go",
-            "Normal flow:",
+            "Normal flow: discuss, write phase files, wait, explicit go, run the loop.",
             "may skip the phase file, never the go",
             "Not sure it was a go? It wasn't",
             "for that change only",
