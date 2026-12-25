@@ -5,7 +5,7 @@ Read first: the "Design" section of this file, `docs/SPEC.md`, `docs/v2-facts.md
 Nothing in this phase writes to the live `~/.config/opencode/`. opencode behavior is checked in a scratch project under `.tmp/` with `opencode --standalone`. The user deploys at the end, by hand. Tests: `python3 -m unittest discover -s tests -t .`. The READMEs change only in task 6.5.
 
 - [x] 6.1 `insight`: rename and rewrite `doubt.md`
-- [ ] 6.2 `mind`: root edit rights, consults, phase-file wording
+- [x] 6.2 `mind`: root edit rights, consults, phase-file wording
 - [ ] 6.3 Commands: `/update` migration, `/start` on `docs/phases/`, de-slop
 - [ ] 6.4 Tests and tool: allowlists, names, migration checks
 - [ ] 6.5 READMEs: the preferred flow and per-agent model guidance
