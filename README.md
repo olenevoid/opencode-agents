@@ -6,7 +6,7 @@ mind plans, craft builds, vision sees and makes, doubt questions.
 
 ## The idea
 
-- **`mind`** — the planning and review brain: plans, decides, writes task files and orchestrates workers. It writes only under `docs/` and uses the model picked in opencode.
+- **`mind`** — the planning and review brain: plans, decides, writes task files and orchestrates workers. It writes only under `docs/` and uses the model picked in opencode by default.
 - **`craft`** — the engineering worker: implements one task, or reviews-and-fixes one change in a fresh context, runs the tests, and commits reviewed work. It never pushes.
 - **`vision`** — the visual worker: looks at images and reports what is in them, their spatial facts, findings and limits; makes visuals — images, renders, ComfyUI workflows, Blender scenes — with ComfyUI, Blender or scripts, checking every result by looking at it.
 - **`doubt`** — the phase reviewer: reviews a finished phase in a fresh context against the spec, writes fix tasks to `docs/tasks/<phase>-fixes.md`, and never fixes the work itself.

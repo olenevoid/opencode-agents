@@ -1,5 +1,5 @@
 ---
-description: Plans and orchestrates development through subagents, never edits code itself, and uses the model selected in opencode.
+description: Plans and orchestrates development through subagents and never edits code itself.
 mode: primary
 permissions:
   - action: read

@@ -48,7 +48,7 @@ The facts from phase 1 are recorded in `docs/v2-facts.md` (OpenCode v2.2.0); ite
 
 | Agent | Mode | Model | Spawned by | May change |
 |---|---|---|---|---|
-| `mind` | primary | the model picked in opencode | the user | `docs/**` only |
+| `mind` | primary | the model picked in opencode by default | the user | `docs/**` only |
 | `craft` | subagent | assigned | `mind`, and built-in agents on request | the whole repo; commits, never pushes |
 | `vision` | all | assigned, must accept image input | `mind` | the whole repo in make jobs |
 | `doubt` | subagent | assigned | `mind` | `docs/**` only |
