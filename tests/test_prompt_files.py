@@ -271,6 +271,12 @@ class PromptFileContractTests(unittest.TestCase):
             "Paused for peak hours: X done, Y to go, resuming after HH:MM", body
         )
         self.assertIn("/update", body)
+        self.assertIn("Create `docs/` with `phases/` as its only subdirectory", body)
+        self.assertIn("If `docs/tasks/` exists and `docs/phases/` does not", body)
+        self.assertIn("`/update` can move the files when asked", body)
+        self.assertIn("Write `AGENTS.md` and `.gitignore` yourself", body)
+        self.assertIn("state that workers create it when they work", body)
+        self.assertNotIn("craft", body.lower())
         with open(prompt_path(COMMANDS_DIR, "start"), "r", encoding="utf-8") as handle:
             self.assertNotIn("docs/reviews", handle.read())
 
@@ -320,35 +326,30 @@ class PromptFileContractTests(unittest.TestCase):
         )
         for section in ("Project Info", "Standards", "Peak Hours", "Subagents", "Language"):
             self.assertIn("# " + section, body)
-        self.assertIn(
-            "Tell the worker the user ran `/update` and asked for this one write to `AGENTS.md`",
-            body,
-        )
-        self.assertIn(
-            "For the markers replaced case, send only the current block (the text between the markers)",
-            body,
-        )
-        self.assertIn(
-            "replace only the text between the two markers of the existing `AGENTS.md`",
-            body,
-        )
-        self.assertIn("making the edit itself with its edit tool", body)
-        self.assertIn("do not compose or send the whole file", body)
-        self.assertIn(
-            "the two marker lines `<!-- opencode-agents:workflow:start -->` and "
-            "`<!-- opencode-agents:workflow:end -->`",
-            body,
-        )
-        self.assertIn("the marker lines stay once", body)
-        self.assertIn("everything outside them must stay byte for byte", body)
-        self.assertIn("it must report exactly what it changed", body)
-        self.assertIn(
-            "For the other two cases (old section replaced after a yes, section appended), "
-            "send the full content of the file",
-            body,
-        )
-        self.assertIn("it is not project code", body)
+        block = workflow_block(body)
+        self.assertIn("the phase file in `docs/phases/`", block)
+        self.assertIn("reviewed by `insight`", block)
+        self.assertIn("`docs/phases/` (phase files; `phase-NN-fixes.md` holds fix tasks)", block)
+        self.assertIn("Write `AGENTS.md` yourself", body)
+        self.assertIn("show its `git diff`", body)
+        self.assertIn("not project code", body)
         self.assertIn("nothing is committed", body)
+        for phrase in (
+            "offered, not forced",
+            "default no",
+            "On an explicit yes",
+            "byte for byte when missing",
+            "including a missing trailing newline",
+            "check each copied file against its source with `git diff --no-index`",
+            "never overwrite a file already in `docs/phases/`",
+            "never delete `docs/tasks/`",
+            'git rm -r -q docs/tasks && git commit -m "chore: move task files to docs/phases"',
+            "On no or on Enter: change nothing",
+            "under `docs/tasks/` in projects that have not migrated",
+            "already on `docs/phases/`",
+            "`/start` creates one",
+        ):
+            self.assertIn(phrase, body)
         names = (
             "markers replaced",
             "old section replaced",
