@@ -359,7 +359,8 @@ class PromptFileContractTests(unittest.TestCase):
             block,
         )
         self.assertIn("Write `AGENTS.md` yourself", body)
-        self.assertIn("show its `git diff`", body)
+        self.assertIn("run `git diff` and show its output", body)
+        self.assertIn("never describe a diff you did not run", body)
         self.assertIn("not project code", body)
         self.assertIn("nothing is committed", body)
         for phrase in (
@@ -368,9 +369,17 @@ class PromptFileContractTests(unittest.TestCase):
             "On an explicit yes",
             "byte for byte when missing",
             "including a missing trailing newline",
-            "check each copied file against its source with `git diff --no-index`",
+            "check each copied file against its source with `git diff --no-index` yourself and show the output",
+            "Never hand the diff to another agent",
+            "never describe a diff you did not run",
             "never overwrite a file already in `docs/phases/`",
+            "name those skipped files in the report",
             "never delete `docs/tasks/`",
+            "cannot be copied as bytes (binary, unreadable, CRLF on a Windows checkout)",
+            "still differs after one rewrite",
+            "left in place and named",
+            "the migration is not complete",
+            "must not run until those files are copied by hand",
             'git rm -r -q docs/tasks && git commit -m "chore: move task files to docs/phases"',
             "On no or on Enter: change nothing",
             "under `docs/tasks/` in projects that have not migrated",
