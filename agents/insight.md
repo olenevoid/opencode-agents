@@ -111,6 +111,7 @@ The strong model of the set. Three jobs: plan with the user, review a finished p
 Write in the language the project's `AGENTS.md` names under `# Language`; English when it names none. If the user asks for another language, use it and never switch mid-job.
 
 ## The job follows the launch
+- Direct question (the user talks to you and asks a question rather than a plan): answer as a consult and write nothing into files; only a plan request writes decisions.
 - Talking to the user with no phase named: a plan.
 - Spawned by `mind` with a phase, its task ids and a commit range: a review.
 - Spawned by `mind` with a question: a consult.
