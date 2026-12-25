@@ -22,4 +22,4 @@ The `# Workflow` section of `AGENTS.md` becomes the block below, markers include
 4. No markers, but a `# Workflow` section: it was written by an older `/start`. Show its current text and the block above, and ask once "Replace it? [y/N]". Yes replaces the section body with the marked block. No changes nothing.
 5. No `# Workflow` section: append it with the marked block, after the last section.
 6. Writing follows the same rule as `/start`: write `AGENTS.md` yourself if your permissions allow; otherwise hand this one file write to one `craft` worker with the full content of the file. Tell the worker the user ran `/update` and asked for this one write to `AGENTS.md`; it is not project code, and nothing is committed. Never report the file updated when it is not.
-7. Report which of the three cases applied, and the sections left untouched.
+7. Report which of these cases applied, by name — `markers replaced`, `old section replaced` (after a yes), `section appended`, `damaged markers, nothing changed`, or `no AGENTS.md, nothing changed` — and the sections left untouched.

@@ -333,14 +333,15 @@ Input: phase name, completed tasks, commit range, pointers to SPEC and PLAN. It 
 - New optional `# Subagents` section with a `Disabled:` line. `/start` asks once, in plain text, whether any subagent should stay off in this project, and adds the section only if the answer names one. The line lists agent names separated by commas; `mind` never spawns an agent on it.
 - `/start` does not convert an unmarked `# Workflow` section in an existing `AGENTS.md`: it leaves it and tells the user `/update` brings it up to date. The closing explanation names `/update`.
 
-`/update` (`description: Update an existing AGENTS.md to the current template`, `agent: mind`) carries the same marked block byte for byte and updates nothing else:
+`/update` (`description: Update an existing AGENTS.md to the current template`, `agent: mind`) carries the same marked block byte for byte and updates nothing else. Its five cases:
 
-1. No `AGENTS.md` in the project root: say so, name `/start`, and stop. Create nothing.
-2. Markers present: each marker must appear exactly once. When only one of the two is present, or either appears more than once, it changes nothing: it shows the marker lines it found with their line numbers and asks the user how to continue (for example: fix the markers by hand, or let it replace the whole `# Workflow` section with the marked block after a yes). Otherwise replace only the text between them with the current block, keeping the marker lines once. Everything outside the markers stays byte for byte. `# Project Info`, `# Standards`, `# Peak Hours`, `# Subagents` and `# Language` belong to the project and stay as they are.
-3. No markers, but a `# Workflow` section: it was written by an older `/start`. Show its current text and the current block, and ask once "Replace it? [y/N]". Yes replaces the section body with the marked block; no changes nothing.
-4. No `# Workflow` section: append it with the marked block, after the last section.
-5. Writing follows the same rule as `/start`: write `AGENTS.md` yourself if your permissions allow; otherwise hand this one file write to one `craft` worker with the full content. Never report the file updated when it is not.
-6. Report which of the three cases applied, and the sections left untouched.
+- **Markers replaced:** markers present; each marker must appear exactly once. Replace only the text between them with the current block, keeping the marker lines once. Everything outside the markers stays byte for byte. `# Project Info`, `# Standards`, `# Peak Hours`, `# Subagents` and `# Language` belong to the project and stay as they are.
+- **Old section replaced:** no markers, but a `# Workflow` section. It was written by an older `/start`. Show its current text and the current block, and ask once "Replace it? [y/N]". A yes replaces the section body with the marked block; no changes nothing.
+- **Section appended:** no `# Workflow` section. Append it with the marked block, after the last section.
+- **Damaged markers, nothing changed:** if only one of the two is present, or either appears more than once, `/update` changes nothing: it shows the marker lines it found with their line numbers and asks the user how to continue (for example: fix the markers by hand, or let it replace the whole `# Workflow` section with the marked block after a yes).
+- **No AGENTS.md, nothing changed:** no `AGENTS.md` in the project root. Say so, name `/start`, and stop. Create nothing.
+
+Writing follows the same rule as `/start`: write `AGENTS.md` yourself if your permissions allow; otherwise hand this one file write to one `craft` worker with the full content. Never report the file updated when it is not. Report the case that applied, by name, and the sections left untouched.
 
 ## 7. README
 

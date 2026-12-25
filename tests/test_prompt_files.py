@@ -315,6 +315,24 @@ class PromptFileContractTests(unittest.TestCase):
         )
         self.assertIn("it is not project code", body)
         self.assertIn("nothing is committed", body)
+        names = (
+            "markers replaced",
+            "old section replaced",
+            "section appended",
+            "damaged markers, nothing changed",
+            "no AGENTS.md, nothing changed",
+        )
+        report_lines = [
+            line for line in body.splitlines() if line.startswith("7. ")
+        ]
+        self.assertEqual(len(report_lines), 1)
+        report = report_lines[0]
+        for name in names:
+            self.assertIn(name, report)
+        self.assertNotIn("three cases", report)
+        for digit in "0123456789":
+            self.assertNotIn("case " + digit, report)
+        self.assertNotIn("which of the three", report)
 
     def test_marker_count_rule_in_spec_and_readmes(self):
         expected = {
@@ -339,6 +357,35 @@ class PromptFileContractTests(unittest.TestCase):
                 text = handle.read()
             for phrase in phrases:
                 self.assertIn(phrase, text, (path, phrase))
+
+    def test_update_case_names_in_spec_and_readmes(self):
+        english = [
+            "markers replaced",
+            "old section replaced",
+            "section appended",
+            "damaged markers, nothing changed",
+            "no AGENTS.md, nothing changed",
+        ]
+        expected = {
+            SPEC_PATH: english,
+            os.path.join(REPO_ROOT, "README.md"): english,
+            os.path.join(REPO_ROOT, "README.ru.md"): [
+                "маркеры заменены",
+                "старый раздел заменён",
+                "раздел добавлен",
+                "маркеры повреждены, ничего не изменено",
+                "нет AGENTS.md, ничего не изменено",
+            ],
+        }
+        for path, names in expected.items():
+            with open(path, "r", encoding="utf-8") as handle:
+                text = handle.read().lower()
+            positions = []
+            for name in names:
+                needle = name.lower()
+                self.assertIn(needle, text, (path, name))
+                positions.append(text.index(needle))
+            self.assertEqual(positions, sorted(positions), path)
 
     def test_prompt_body_line_targets(self):
         # Body lines are the lines after the closing fence, with leading and

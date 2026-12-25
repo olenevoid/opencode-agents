@@ -70,15 +70,15 @@ No code changes start without an explicit go: "implement", "go ahead", "do it", 
 
 `/start` never overwrites existing files; it adds a missing section without rewriting the rest. It does not convert an unmarked `# Workflow` section; `/update` does.
 
-`/update` refreshes an existing `AGENTS.md` and touches nothing else: it owns only the text between the `<!-- opencode-agents:workflow:start -->` and `<!-- opencode-agents:workflow:end -->` markers, while `# Project Info`, `# Standards`, `# Peak Hours`, `# Subagents` and `# Language` stay as they are. Its three cases:
+`/update` refreshes an existing `AGENTS.md` and touches nothing else: it owns only the text between the `<!-- opencode-agents:workflow:start -->` and `<!-- opencode-agents:workflow:end -->` markers, while `# Project Info`, `# Standards`, `# Peak Hours`, `# Subagents` and `# Language` stay as they are. Its five cases:
 
-- Markers present: replace the text between them with the current block; everything outside stays byte for byte.
-- No markers, but a `# Workflow` section (from an older `/start`): it shows the current text and the current block, asks once "Replace it? [y/N]", and replaces the section body only on yes.
-- No `# Workflow` section: it appends the marked block after the last section.
+- **Markers replaced** — markers present: replace the text between them with the current block; everything outside stays byte for byte.
+- **Old section replaced** — no markers, but a `# Workflow` section (from an older `/start`): it shows the current text and the current block, asks once "Replace it? [y/N]", and replaces the section body only on yes.
+- **Section appended** — no `# Workflow` section: it appends the marked block after the last section.
+- **Damaged markers, nothing changed** — if the markers are damaged, `/update` changes nothing. Each marker must appear exactly once. When only one of the two is present, or either appears more than once, it shows the marker lines it found with their line numbers and asks the user how to continue — for example, to fix the markers by hand, or to let it replace the whole `# Workflow` section with the marked block after a yes.
+- **No AGENTS.md, nothing changed** — with no `AGENTS.md` in the project root, it says so, names `/start` and creates nothing.
 
-Each marker must appear exactly once. When only one of the two is present, or either appears more than once, `/update` changes nothing: it shows the marker lines it found with their line numbers and asks the user how to continue — for example, to fix the markers by hand, or to let it replace the whole `# Workflow` section with the marked block after a yes.
-
-With no `AGENTS.md` in the project root, it says so, names `/start` and creates nothing. If its permissions allow, it writes the file itself; otherwise it hands that one write to one `craft` worker with the full content. Comment markers in `AGENTS.md` give no warning in `opencode debug config`, and the model receives the text around them (OpenCode v2.4.6).
+If its permissions allow, it writes the file itself; otherwise it hands that one write to one `craft` worker with the full content. Comment markers in `AGENTS.md` give no warning in `opencode debug config`, and the model receives the text around them (OpenCode v2.4.6).
 
 ## The settings tool
 
