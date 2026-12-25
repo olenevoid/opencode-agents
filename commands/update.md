@@ -18,7 +18,7 @@ The `# Workflow` section of `AGENTS.md` becomes the block below, markers include
 
 1. No `AGENTS.md` in the project root: say so, name `/start` as the command that creates it, and stop. Create nothing.
 2. This command owns only the text between the two markers. `# Project Info`, `# Standards`, `# Peak Hours`, `# Subagents` and `# Language` belong to the project and stay exactly as they are.
-3. Markers present: replace the text between them with the text between the block's markers, keeping the two marker lines once. Everything outside the markers stays byte for byte.
+3. Markers present: each marker must appear exactly once. If only one of the two is present, or either appears more than once, change nothing: show the marker lines you found with their line numbers and ask the user how to continue (for example: fix the markers by hand, or let this command replace the whole `# Workflow` section with the marked block after a yes). Otherwise replace the text between them with the text between the block's markers, keeping the two marker lines once. Everything outside the markers stays byte for byte.
 4. No markers, but a `# Workflow` section: it was written by an older `/start`. Show its current text and the block above, and ask once "Replace it? [y/N]". Yes replaces the section body with the marked block. No changes nothing.
 5. No `# Workflow` section: append it with the marked block, after the last section.
 6. Writing follows the same rule as `/start`: write `AGENTS.md` yourself if your permissions allow; otherwise hand this one file write to one `craft` worker with the full content of the file. Never report the file updated when it is not.

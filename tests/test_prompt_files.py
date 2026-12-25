@@ -288,8 +288,44 @@ class PromptFileContractTests(unittest.TestCase):
         self.assertIn("Create nothing", body)
         self.assertIn('Replace it? [y/N]', body)
         self.assertIn("byte for byte", body)
+        self.assertIn("each marker must appear exactly once", body)
+        self.assertIn(
+            "only one of the two is present, or either appears more than once", body
+        )
+        self.assertIn("change nothing", body)
+        self.assertIn("show the marker lines you found with their line numbers", body)
+        self.assertIn("ask the user how to continue", body)
+        self.assertIn("fix the markers by hand", body)
+        self.assertIn(
+            "replace the whole `# Workflow` section with the marked block after a yes",
+            body,
+        )
         for section in ("Project Info", "Standards", "Peak Hours", "Subagents", "Language"):
             self.assertIn("# " + section, body)
+
+    def test_marker_count_rule_in_spec_and_readmes(self):
+        expected = {
+            SPEC_PATH: (
+                "each marker must appear exactly once",
+                "only one of the two is present, or either appears more than once",
+                "line numbers",
+            ),
+            os.path.join(REPO_ROOT, "README.md"): (
+                "Each marker must appear exactly once.",
+                "only one of the two is present, or either appears more than once",
+                "line numbers",
+            ),
+            os.path.join(REPO_ROOT, "README.ru.md"): (
+                "Каждый маркер должен встречаться ровно один раз.",
+                "только один из двух или любой из них встречается больше одного раза",
+                "номера строк",
+            ),
+        }
+        for path, phrases in expected.items():
+            with open(path, "r", encoding="utf-8") as handle:
+                text = handle.read()
+            for phrase in phrases:
+                self.assertIn(phrase, text, (path, phrase))
 
     def test_prompt_body_line_targets(self):
         # Body lines are the lines after the closing fence, with leading and
