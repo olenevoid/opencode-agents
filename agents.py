@@ -22,11 +22,20 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONFIG_DIR = "~/.config/opencode"
 
 KEY_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]*)[ \t]*=[ \t]*(.*)$")
+TOP_MODE_RE = re.compile(r"^mode[ \t]*:[ \t]*(.*)$")
+TOP_MODEL_RE = re.compile(r"^model[ \t]*:[ \t]*(.*)$")
 NEEDS_IMAGE_RE = re.compile(r"#\s*needs:\s*image\b")
 NEEDS_COMMENT_RE = re.compile(r"[ \t]*#[ \t]*needs:[^\r\n]*")
+YAML_COMMENT_RE = re.compile(r"(?:^|[ \t]+)#.*$")
 COMMAND_AGENT_RE = re.compile(r"^[ \t]*agent[ \t]*:[ \t]*(.+?)[ \t]*$")
 MANIFEST_NAME = ".opencode-agents.manifest"
 MANIFEST_PATH_RE = re.compile(r"^(agents|commands)/[^/\\]+\.md$")
+
+VALID_MODES = ("primary", "subagent", "all")
+MIND_SUBAGENT_WARNING = (
+    "Warning: mind owns /start and /update. As a subagent-only agent it cannot "
+    "be selected, so those commands stop working; use primary or all."
+)
 
 
 class ToolError(Exception):
@@ -51,8 +60,10 @@ class Settings:
 @dataclass
 class Agent:
     name: str
-    assignable: bool
-    needs_image: bool
+    model_shape: str = "none"
+    needs_image: bool = False
+    mode: Optional[str] = None
+    model_value: Optional[str] = None
 
 
 @dataclass
@@ -64,6 +75,8 @@ class Command:
 @dataclass
 class Config:
     assignments: Dict[str, str] = field(default_factory=dict)
+    modes: Dict[str, str] = field(default_factory=dict)
+    use_selected_model: Dict[str, str] = field(default_factory=dict)
     disabled: List[str] = field(default_factory=list)
     unknown_keys: List[str] = field(default_factory=list)
     lines: List[str] = field(default_factory=list)
@@ -88,8 +101,36 @@ class Catalog:
 # --- Agents and config -----------------------------------------------------
 
 
+def _frontmatter_lines(text: str) -> List[str]:
+    """Return the lines strictly between the frontmatter fences."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return []
+    out = []
+    for line in lines[1:]:
+        if line.strip() == "---":
+            return out
+        out.append(line)
+    return []
+
+
+def _parse_frontmatter_scalar(raw: str) -> str:
+    """Read a YAML scalar's text: drop a trailing comment and outer quotes."""
+    value = raw.strip()
+    if value[:1] in ("'", '"'):
+        quote = value[0]
+        end = value.find(quote, 1)
+        if end != -1:
+            return value[1:end]
+    return YAML_COMMENT_RE.sub("", value).strip().strip("'\"")
+
+
 def discover_agents(agents_dir: str) -> List[Agent]:
-    """Discover every agents/*.md, named by its file stem."""
+    """Discover every agents/*.md, named by its file stem.
+
+    Only the frontmatter is read: the model line shape (placeholder, none or
+    fixed), the `# needs: image` marker, the file's mode and a fixed model id.
+    """
     found = []
     if not os.path.isdir(agents_dir):
         return found
@@ -101,17 +142,41 @@ def discover_agents(agents_dir: str) -> List[Agent]:
             continue
         with open(path, "r", encoding="utf-8") as handle:
             text = handle.read()
-        assignable = False
+        model_shape = "none"
+        model_value = None
         needs_image = False
-        for line in text.splitlines():
-            if not line.lstrip().startswith("model:"):
+        mode = None
+        for line in _frontmatter_lines(text):
+            match = TOP_MODEL_RE.match(line)
+            if match:
+                rest = match.group(1)
+                if NEEDS_IMAGE_RE.search(rest):
+                    needs_image = True
+                value = _parse_frontmatter_scalar(
+                    NEEDS_COMMENT_RE.sub("", rest)
+                )
+                if "{{MODEL}}" in value:
+                    model_shape = "placeholder"
+                    model_value = None
+                elif value:
+                    model_shape = "fixed"
+                    model_value = value
+                else:
+                    model_shape = "none"
+                    model_value = None
                 continue
-            if "{{MODEL}}" in line:
-                assignable = True
-            if NEEDS_IMAGE_RE.search(line):
-                needs_image = True
+            match = TOP_MODE_RE.match(line)
+            if match:
+                value = _parse_frontmatter_scalar(match.group(1))
+                mode = value or None
         found.append(
-            Agent(name=entry[:-3], assignable=assignable, needs_image=needs_image)
+            Agent(
+                name=entry[:-3],
+                model_shape=model_shape,
+                needs_image=needs_image,
+                mode=mode,
+                model_value=model_value,
+            )
         )
     return found
 
@@ -166,7 +231,14 @@ def load_config(
         with open(source, "r", encoding="utf-8", newline="") as handle:
             lines = handle.read().splitlines(keepends=True)
 
-    config = Config(assignments={name: "" for name in agent_names}, lines=lines)
+    config = Config(
+        assignments={name: "" for name in agent_names},
+        modes={name: "" for name in agent_names},
+        use_selected_model={name: "" for name in agent_names},
+        lines=lines,
+    )
+    mode_keys = {name + ".mode": name for name in agent_names}
+    switch_keys = {name + ".use_selected_model": name for name in agent_names}
     seen_unknown = set()
     disabled = []
     for line in lines:
@@ -183,6 +255,10 @@ def load_config(
             )
         elif key in config.assignments:
             config.assignments[key] = value
+        elif key in mode_keys:
+            config.modes[mode_keys[key]] = value
+        elif key in switch_keys:
+            config.use_selected_model[switch_keys[key]] = value
         elif key not in seen_unknown:
             seen_unknown.add(key)
             config.unknown_keys.append(key)
@@ -206,7 +282,11 @@ def save_config(path: str, config: Config, agent_names: List[str]) -> None:
     including comments, unknown keys and user lines, is preserved.
     """
     names = list(agent_names)
-    owned = {name: config.assignments.get(name, "") for name in names}
+    owned = {}
+    for name in names:
+        owned[name] = config.assignments.get(name, "")
+        owned[name + ".mode"] = config.modes.get(name, "")
+        owned[name + ".use_selected_model"] = config.use_selected_model.get(name, "")
     owned["disabled"] = ",".join(config.disabled)
 
     emitted = set()
@@ -231,6 +311,12 @@ def save_config(path: str, config: Config, agent_names: List[str]) -> None:
     for name in names:
         if name not in emitted and owned[name] != "":
             to_append.append(name + "=" + owned[name])
+        mode_key = name + ".mode"
+        if mode_key not in emitted and owned[mode_key] != "":
+            to_append.append(mode_key + "=" + owned[mode_key])
+        switch_key = name + ".use_selected_model"
+        if switch_key not in emitted and owned[switch_key] != "":
+            to_append.append(switch_key + "=" + owned[switch_key])
     if "disabled" not in emitted and owned["disabled"] != "":
         to_append.append("disabled=" + owned["disabled"])
     if to_append:
@@ -288,6 +374,79 @@ def find_model(catalog: Catalog, provider: str, model_id: str) -> Optional[Model
     return None
 
 
+def effective_mode(agent: Agent, config: Config) -> Optional[str]:
+    """The valid <agent>.mode setting, else the file's mode (which may be None)."""
+    raw = (config.modes.get(agent.name, "") or "").strip()
+    if raw in VALID_MODES:
+        return raw
+    return agent.mode
+
+
+def uses_selected_model(agent: Agent, config: Config) -> bool:
+    """Whether the agent uses the model picked in opencode.
+
+    A valid true/false setting wins; otherwise on for an agent without a
+    model line, off for the others. A fixed-model agent never does.
+    """
+    if agent.model_shape == "fixed":
+        return False
+    raw = (config.use_selected_model.get(agent.name, "") or "").strip()
+    if raw == "true":
+        return True
+    if raw == "false":
+        return False
+    return agent.model_shape == "none"
+
+
+def warn_invalid_settings(
+    agents_list: List[Agent], config: Config, err
+) -> List[str]:
+    """Print one warning per invalid mode or switch setting; return them."""
+    warnings = []
+    for agent in agents_list:
+        raw_mode = (config.modes.get(agent.name, "") or "").strip()
+        if raw_mode and raw_mode not in VALID_MODES:
+            warnings.append(
+                "Warning: {}.mode: '{}' is not a mode (primary, subagent, all); using the mode in agents/{}.md.".format(
+                    agent.name, raw_mode, agent.name
+                )
+            )
+        raw_switch = (config.use_selected_model.get(agent.name, "") or "").strip()
+        if raw_switch and raw_switch not in ("true", "false"):
+            warnings.append(
+                "Warning: {}.use_selected_model: '{}' is not true or false; using the default.".format(
+                    agent.name, raw_switch
+                )
+            )
+    for warning in warnings:
+        print(warning, file=err)
+    return warnings
+
+
+def warn_mode_setting(agent: Agent, mode: str, err) -> List[str]:
+    """Print the warning for choosing mind's mode subagent; return it."""
+    warnings = []
+    if agent.name == "mind" and mode == "subagent":
+        warnings.append(MIND_SUBAGENT_WARNING)
+    for warning in warnings:
+        print(warning, file=err)
+    return warnings
+
+
+def warn_switch_setting(agent: Agent, enabled: bool, err) -> List[str]:
+    """Print the warning for turning the switch on for a needs-image agent."""
+    warnings = []
+    if enabled and agent.needs_image:
+        warnings.append(
+            "Warning: {} needs image input; the model picked in opencode is not checked.".format(
+                agent.name
+            )
+        )
+    for warning in warnings:
+        print(warning, file=err)
+    return warnings
+
+
 def warn_invalid_assignments(
     agents_list: List[Agent],
     config: Config,
@@ -299,11 +458,14 @@ def warn_invalid_assignments(
 
     Syntax is checked always. A catalog in hand also checks the model and
     variant; `from_cache` names the cache in the message when that is the source.
+    An assignment not in use (switch on, or a fixed-model agent) is not checked.
     """
     warnings = []
     where = "the cached catalog" if from_cache else "the catalog"
     for agent in agents_list:
-        if not agent.assignable:
+        if agent.model_shape == "fixed":
+            continue
+        if uses_selected_model(agent, config):
             continue
         value = config.assignments.get(agent.name, "").strip()
         if not value:
@@ -537,7 +699,15 @@ def format_catalog(catalog: Catalog, query: Optional[str] = None) -> List[str]:
 
 def format_agent_row(agent: Agent, config: Config):
     state = "off" if agent.name in config.disabled else "on"
-    if not agent.assignable:
+    if agent.model_shape == "fixed":
+        model_part, variant = split_model_spec(agent.model_value or "")
+        if not model_part:
+            model = "(no model)"
+            effort = "-"
+        else:
+            model = model_part
+            effort = variant or "default"
+    elif uses_selected_model(agent, config):
         model = "uses the model picked in opencode"
         effort = "-"
     else:
@@ -580,16 +750,73 @@ def _notify_unknown_keys(config: Config, err) -> None:
 # --- Deploy ----------------------------------------------------------------
 
 
-def render_agent_text(text: str, model_spec: Optional[str]) -> str:
-    """Substitute {{MODEL}} literally and drop the `# needs:` marker."""
-    if model_spec:
-        text = text.replace("{{MODEL}}", model_spec)
+def _split_ending(line: str):
+    raw = line.rstrip("\r\n")
+    return raw, line[len(raw):]
+
+
+def render_agent_text(
+    text: str,
+    model_spec: Optional[str] = None,
+    mode: Optional[str] = None,
+    model_action: Optional[str] = None,
+) -> str:
+    """Render the frontmatter for deploy; everything after it is untouched.
+
+    `mode` sets an existing top-level mode line or inserts one directly after
+    the opening fence. `model_action` is `set` (replace the top-level model
+    line with model_spec, or insert one after the opening fence and any inserted
+    mode line), `remove` (drop the model line), or `keep` (leave it exactly as
+    written). It defaults to `set` when model_spec is given, else `keep`.
+    Substitution of `{{MODEL}}` and dropping `# needs:` happen only when the
+    model line is written.
+    """
+    if model_action is None:
+        model_action = "set" if model_spec is not None else "keep"
+    if model_action == "set" and model_spec is None:
+        model_action = "keep"
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].strip() != "---":
+        return text
+    close = None
+    for index in range(1, len(lines)):
+        if lines[index].strip() == "---":
+            close = index
+            break
+    if close is None:
+        return text
+
+    frontmatter = lines[1:close]
+    newline = _default_newline(lines[: close + 1])
     out = []
-    for line in text.splitlines(keepends=True):
-        if line.lstrip().startswith("model:"):
-            line = NEEDS_COMMENT_RE.sub("", line)
-        out.append(line)
-    return "".join(out)
+    model_found = False
+    mode_found = False
+    for line in frontmatter:
+        raw, ending = _split_ending(line)
+        if TOP_MODEL_RE.match(raw):
+            model_found = True
+            if model_action == "remove":
+                continue
+            if model_action == "set":
+                raw = "model: " + model_spec
+            out.append(raw + ending)
+            continue
+        if TOP_MODE_RE.match(raw):
+            mode_found = True
+            if mode is not None and raw != "mode: " + mode:
+                raw = "mode: " + mode
+            out.append(raw + ending)
+            continue
+        if model_action == "set":
+            raw = raw.replace("{{MODEL}}", model_spec)
+        out.append(raw + ending)
+
+    if mode is not None and not mode_found:
+        out.insert(0, "mode: " + mode + newline)
+    if model_action == "set" and not model_found:
+        insert_at = 1 if (mode is not None and not mode_found) else 0
+        out.insert(insert_at, "model: " + model_spec + newline)
+    return "".join(lines[:1] + out + lines[close:])
 
 
 def manifest_path(config_dir: str) -> str:
@@ -640,21 +867,34 @@ def _plan_deploy(settings: Settings, agents_list: List[Agent], config: Config):
     for agent in agents_list:
         disabled = agent.name in config.disabled
         assignment = config.assignments.get(agent.name, "").strip()
-        deployed = not disabled and (not agent.assignable or assignment != "")
+        switch_on = uses_selected_model(agent, config)
+        if agent.model_shape == "fixed":
+            written_if_enabled = True
+        else:
+            written_if_enabled = switch_on or assignment != ""
+        deployed = not disabled and written_if_enabled
         deployed_agents[agent.name] = deployed
         if deployed:
-            if agent.assignable:
-                model_spec = assignment
-                right = assignment
-            else:
-                model_spec = None
-                right = "default"
+            mode = effective_mode(agent, config)
             source = os.path.join(settings.root, "agents", agent.name + ".md")
             with open(source, "r", encoding="utf-8", newline="") as handle:
                 text = handle.read()
-            writes.append(
-                ("agents/" + agent.name + ".md", render_agent_text(text, model_spec))
-            )
+            if agent.model_shape == "fixed":
+                rendered = render_agent_text(
+                    text, mode=mode, model_action="keep"
+                )
+                right = agent.model_value or "(no model)"
+            elif switch_on:
+                rendered = render_agent_text(
+                    text, mode=mode, model_action="remove"
+                )
+                right = "default"
+            else:
+                rendered = render_agent_text(
+                    text, assignment, mode=mode, model_action="set"
+                )
+                right = assignment
+            writes.append(("agents/" + agent.name + ".md", rendered))
         elif disabled:
             right = "off"
         else:
@@ -735,6 +975,7 @@ def cmd_deploy(
     err = sys.stderr if err is None else err
     agents_list, _, config, _ = _load_state(settings)
     _notify_unknown_keys(config, err)
+    warn_invalid_settings(agents_list, config, err)
     warn_invalid_assignments(
         agents_list, config, err, load_cache(settings.root), from_cache=True
     )
@@ -794,11 +1035,12 @@ def cmd_list(settings: Settings, out=None, err=None) -> int:
     err = sys.stderr if err is None else err
     agents_list, _, config, _ = _load_state(settings)
     _notify_unknown_keys(config, err)
+    warn_invalid_settings(agents_list, config, err)
     warn_invalid_assignments(
         agents_list, config, err, load_cache(settings.root), from_cache=True
     )
     for agent, line in zip(agents_list, render_agent_rows(agents_list, config)):
-        if agent.assignable and agent.needs_image:
+        if agent.needs_image and not uses_selected_model(agent, config):
             line += "  needs image"
         print(line, file=out)
     return 0
@@ -821,7 +1063,7 @@ def cmd_set(
     if agent is None:
         print("Error: unknown agent '{}'.".format(agent_name), file=err)
         return 1
-    if not agent.assignable:
+    if agent.model_shape != "placeholder":
         print(
             "Error: agent '{}' is not assignable (its model line has no {{{{MODEL}}}}).".format(
                 agent_name
@@ -890,6 +1132,7 @@ def cmd_set(
 
     config.assignments[agent.name] = full + ("#" + variant if variant else "")
     save_config(conf_path, config, names)
+    warn_invalid_settings(agents_list, config, err)
     warn_invalid_assignments(
         agents_list, config, err, catalog, from_cache=catalog.stale
     )
@@ -912,6 +1155,7 @@ def _toggle_disabled(settings, agent_name, disabled, out, err) -> int:
     else:
         config.disabled = [name for name in config.disabled if name != agent_name]
     save_config(conf_path, config, names)
+    warn_invalid_settings(agents_list, config, err)
     warn_invalid_assignments(
         agents_list, config, err, load_cache(settings.root), from_cache=True
     )
@@ -1013,22 +1257,15 @@ def render_main_screen(
 
 def render_agent_screen(agent: Agent, config: Config) -> List[str]:
     name, state, model, effort = format_agent_row(agent, config)
-    if not agent.assignable:
-        model_text = model
-        effort_text = "–"
-    elif model == "(no model)":
-        model_text = "(none)"
-        effort_text = "–"
-    else:
-        model_text = model
-        effort_text = effort
+    model_text = "(none)" if model == "(no model)" else model
+    effort_text = "–" if effort == "-" else effort
     lines = [
         "{} — {}".format(name, state),
         "  model    {}".format(model_text),
         "  effort   {}".format(effort_text),
         "",
     ]
-    if agent.assignable:
+    if agent.model_shape == "placeholder":
         lines.append("  1) change model")
         lines.append("  2) change effort")
     lines.append(
@@ -1209,6 +1446,7 @@ def _ui_change_model(settings, agent, config, catalog, fetcher, read, out, err):
         return catalog
     catalog = fresh
     current = config.assignments.get(agent.name, "")
+    warn_invalid_settings([agent], config, err)
     warn_invalid_assignments(
         [agent], config, err, catalog, from_cache=bool(catalog and catalog.stale)
     )
@@ -1255,6 +1493,7 @@ def _ui_change_effort(settings, agent, config, catalog, fetcher, read, out, err)
         catalog = fresh
     if catalog is None:
         return catalog
+    warn_invalid_settings([agent], config, err)
     warn_invalid_assignments(
         [agent], config, err, catalog, from_cache=bool(catalog and catalog.stale)
     )
@@ -1348,6 +1587,7 @@ def _agent_menu(settings, agent_name, catalog, fetcher, read, out, err):
         agent = next((a for a in agents_list if a.name == agent_name), None)
         if agent is None:
             return catalog
+        warn_invalid_settings([agent], config, err)
         warn_invalid_assignments(
             [agent],
             config,
@@ -1362,11 +1602,11 @@ def _agent_menu(settings, agent_name, catalog, fetcher, read, out, err):
         choice = read("> ").strip()
         if choice in ("", "0"):
             return catalog
-        if choice == "1" and agent.assignable:
+        if choice == "1" and agent.model_shape == "placeholder":
             catalog = _ui_change_model(
                 settings, agent, config, catalog, fetcher, read, out, err
             )
-        elif choice == "2" and agent.assignable:
+        elif choice == "2" and agent.model_shape == "placeholder":
             catalog = _ui_change_effort(
                 settings, agent, config, catalog, fetcher, read, out, err
             )
@@ -1390,6 +1630,7 @@ def cmd_ui(settings: Settings, fetch=None, out=None, err=None, input_fn=None) ->
         catalog = _load_catalog(fetcher, settings.root, err)
         while True:
             agents_list, _, config, _ = _load_state(settings)
+            warn_invalid_settings(agents_list, config, err)
             warn_invalid_assignments(
                 agents_list,
                 config,

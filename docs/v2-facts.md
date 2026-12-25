@@ -2,6 +2,8 @@
 
 Verified on this machine on 2026-12-24. OpenCode `v2.2.0`. Scratch project: `.tmp/spike/` (plus isolated `.tmp/spike-h7/` and `.tmp/spike-h8/`). No command wrote to `~/.config/opencode/`.
 
+Items 13 to 15 were checked on 2026-12-25 in `.tmp/facts51/`; the binary reported `opencode v2.4.6`. No command wrote to `~/.config/opencode/`.
+
 ## 1. Version
 
 ```
@@ -412,6 +414,95 @@ Scalar fields: the merged `hands` object carries one `mode` (line 269, `"subagen
 
 **Answer:** Confirmed: a project agent merges with a same-named global agent; its permission rules are appended after the global agent's block. The file shows a single scalar `mode`/`model` matching both sources, so scalar precedence is not shown by this data.
 
+## 13. Modes
+
+In `.tmp/facts51/`, three agents differ only in `mode`, each with `model: zai-coding-plan/glm-5.4` and the same body `Reply with exactly MODE_OK`: `f1-primary` (`primary`), `f1-subagent` (`subagent`), `f1-all` (`all`). `opencode --standalone debug agents` (JSON), excerpted to the three agents:
+
+```
+"id": "f1-all",       "mode": "all",       "model": {"id": "glm-5.4", "providerID": "zai-coding-plan"}
+"id": "f1-primary",   "mode": "primary",   "model": {"id": "glm-5.4", "providerID": "zai-coding-plan"}
+"id": "f1-subagent",  "mode": "subagent",  "model": {"id": "glm-5.4", "providerID": "zai-coding-plan"}
+```
+
+Each was run as the main agent:
+
+```
+$ opencode --standalone run --agent f1-primary --model zai-coding-plan/glm-5.4 --auto "Reply with exactly MODE_OK"
+MODE_OK
+# stderr: > f1-primary · glm-5.4
+$ opencode --standalone run --agent f1-subagent --model zai-coding-plan/glm-5.4 --auto "Reply with exactly MODE_OK"
+MODE_OK
+# stderr: > f1-subagent · glm-5.4
+$ opencode --standalone run --agent f1-all --model zai-coding-plan/glm-5.4 --auto "Reply with exactly MODE_OK"
+MODE_OK
+# stderr: > f1-all · glm-5.4
+```
+
+All three modes ran as the main agent with `opencode run --agent`; on v2.4.6 no mode is refused there (no error output was produced for `subagent`).
+
+A `primary` agent (`f1-main`) as the main agent spawns scratch agents. One run, asked to reproduce the `subagent` tool's agent list, reported `craft`, `doubt`, `explore`, `f1-all`, `f1-subagent`, `f2-sub-nomodel`, `general`, `hands` in that order; the spawn run below reported the same list without `f1-subagent`, yet `f1-subagent` spawned without error. `f1-primary` was never listed. Trying to spawn `f1-primary` fails:
+
+```
+$ opencode --standalone run --agent f1-main --model zai-coding-plan/glm-5.4 --auto "... spawn each of f1-primary, f1-subagent and f1-all ..."
+# stderr:
+> f1-main · glm-5.4
+✗ Probe f1-primary mode failed
+Error: Agent f1-primary cannot run as a subagent
+✓ Probe f1-subagent mode F1-Subagent Agent
+✓ Probe f1-all mode F1-All Agent
+# tool result:
+{"error":{"type":"tool.execution","message":"Agent f1-primary cannot run as a subagent"},"content":[]}
+```
+
+**Answer:** In v2.4.6 all three modes can be run as the main agent with `opencode run --agent <name>`; nothing refuses a `subagent`-mode agent there. The `subagent` tool successfully spawned `f1-subagent` (mode `subagent`) and `f1-all` (mode `all`) and refused `f1-primary` with `Error: Agent f1-primary cannot run as a subagent` and the `tool.execution` JSON above. Its description listed `f1-primary` in neither run, but the list was not exhaustive or consistent for `f1-subagent`.
+
+## 14. No model line
+
+Scratch agents `f2-main-nomodel` (`mode: primary`, no `model:` line) and `f2-sub-nomodel` (`mode: subagent`, no `model:` line), plus `f2-parent` (`mode: primary`, `model: zai-coding-plan/glm-5.4`). `opencode --standalone debug agents` (JSON) leaves the `model` field out for the two no-model agents and keeps it for the parent:
+
+```
+"id": "f2-main-nomodel",  "mode": "primary"    # no "model" field
+"id": "f2-sub-nomodel",   "mode": "subagent"   # no "model" field
+"id": "f2-parent",        "mode": "primary",   "model": {"id": "glm-5.4", "providerID": "zai-coding-plan"}
+```
+
+The main agent with no model line ran on the session's selected model:
+
+```
+$ opencode --standalone run --agent f2-main-nomodel --model zai-coding-plan/glm-5.4 --auto "Reply with exactly NOMODEL_MAIN_OK"
+NOMODEL_MAIN_OK
+# stderr: > f2-main-nomodel · glm-5.4
+```
+
+The subagent with no model line ran when spawned by its parent:
+
+```
+$ opencode --standalone run --agent f2-parent --model zai-coding-plan/glm-5.4 --auto "Use the subagent tool to spawn f2-sub-nomodel ..."
+# stdout: the parent reports the subagent completed and returned NOMODEL_SUB_OK
+# stderr:
+> f2-parent · glm-5.4
+✓ Probe f2-sub-nomodel reply F2-Sub-Nomodel Agent
+```
+
+**Answer:** `opencode debug agents` leaves `model` absent on an agent with no `model:` line. A primary agent with none uses the session's selected model (`--model` was shown in the run header, `> f2-main-nomodel · glm-5.4`); a subagent with none spawned and replied with the parent session at `glm-5.4`, consistent with inheriting the parent session's model.
+
+## 15. Comment markers in `AGENTS.md`
+
+`.tmp/facts51/AGENTS.md` held `AGENT_FACT_SENTINEL_51 outside`, a block wrapped in `<!-- opencode-agents:workflow:start -->` / `<!-- opencode-agents:workflow:end -->` containing `AGENT_FACT_SENTINEL_IN_51`, and text after it. From inside that directory:
+
+```
+$ opencode --standalone debug config > /dev/null 2> err
+# exit 0; stderr: 0 bytes (no warning)
+```
+
+A probe agent (`f3-probe`, mode `primary`, fixed model) was asked to read `AGENTS.md` and report the sentinel lines and whether the comment markers were visible. It replied:
+
+```
+Read successfully: line 3 is `AGENT_FACT_SENTINEL_51 outside`, line 7 is `AGENT_FACT_SENTINEL_IN_51`, and the HTML comment marker lines are visible to me, both in the file read (line 5 `<!-- opencode-agents:workflow:start -->` and line 8 `<!-- opencode-agents:workflow:end -->`) and in the AGENTS.md instructions injected into my context.
+```
+
+**Answer:** Comment markers in `AGENTS.md` produce no warning from `opencode debug config` (exit 0, empty stderr), and the model receives the text around them, including the markers, both from the file and in its injected instructions.
+
 ## Consequences for the plan
 
 - **`.env` prompts are overridden by an agent's own `read * -> allow`:** last match wins, so the base `read *.env -> ask` and `read *.env.* -> ask` never fire. To restore the prompt in phase 3, add `read *.env -> ask` and `read *.env.* -> ask` after the agent's own `read * -> allow` in each of `mind`, `craft`, `vision`, `doubt`. The decision stays with the user; no agent file changes in phase 1.
@@ -426,5 +517,6 @@ Scalar fields: the merged `hands` object carries one `mode` (line 269, `"subagen
 - **Default-deny is safe but affects Code Mode:** `* * deny` first with allows for `read`, `glob`, `grep`, `skill` works; it also denies `execute`, removing Code Mode and exposing allowed tools directly. Add `execute` allow if Code Mode is desired.
 - **`docs/*` matches nested paths** (`docs/tasks/x.md`), so `docs/**` is redundant; either form works.
 - **`model: provider/model#variant` is accepted and resolved** in `opencode debug agents` (`{providerID, id, variant}`) and runs.
+- **On v2.4.6 a `mode: subagent` agent can be run as the main agent:** `opencode run --agent` accepted `primary`, `subagent` and `all`; only spawning a `primary` agent as a subagent failed (`Error: Agent <name> cannot run as a subagent`). The Design's warning for setting `mind` to `subagent` (task 5.2: it "cannot be selected, so those commands stop working") assumes the opposite and needs checking against v2.4.6.
 - **`.opencode-agents.manifest` in `.opencode/` is ignored with no warning.**
 - **Tooling notes:** `opencode run --help` does not list `--archived` (not used); `opencode reload` exists and was the working reload command. Experiments are isolated with the scratch project's `.opencode/` directory plus `--standalone`. (`--config-dir` is a flag of the new tool, `agents.py`, not of opencode.)

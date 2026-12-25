@@ -53,12 +53,14 @@ class DiscoveryTests(unittest.TestCase):
             found = agents.discover_agents(agents_dir)
             self.assertEqual([a.name for a in found], ["mind", "vision", "worker"])
             by_name = {a.name: a for a in found}
-            self.assertTrue(by_name["worker"].assignable)
+            self.assertEqual(by_name["worker"].model_shape, "placeholder")
             self.assertFalse(by_name["worker"].needs_image)
-            self.assertTrue(by_name["vision"].assignable)
+            self.assertEqual(by_name["vision"].model_shape, "placeholder")
             self.assertTrue(by_name["vision"].needs_image)
-            self.assertFalse(by_name["mind"].assignable)
+            self.assertEqual(by_name["mind"].model_shape, "none")
             self.assertFalse(by_name["mind"].needs_image)
+            self.assertEqual(by_name["mind"].mode, "all")
+            self.assertIsNone(by_name["worker"].mode)
 
 
 class ConfigTests(unittest.TestCase):
@@ -188,6 +190,820 @@ class ConfigTests(unittest.TestCase):
             agents.split_model_spec("provider/model"), ("provider/model", "")
         )
         self.assertEqual(agents.split_model_spec(""), ("", ""))
+
+
+class SettingsConfigTests(unittest.TestCase):
+    def test_discovery_reads_shapes_needs_image_and_mode_from_frontmatter_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            agents_dir = os.path.join(tmp, "agents")
+            write_file(
+                os.path.join(agents_dir, "placeholder.md"),
+                "---\nmode: subagent\nmodel: {{MODEL}}\n---\n"
+                "body model: {{MODEL}} # needs: image\n",
+            )
+            write_file(
+                os.path.join(agents_dir, "image.md"),
+                "---\nmode: all\nmodel: {{MODEL}}  # needs: image\n---\nbody\n",
+            )
+            write_file(
+                os.path.join(agents_dir, "no_model.md"),
+                "---\nmode: primary\ndescription: x\n---\n"
+                "model: {{MODEL}}  # needs: image\n",
+            )
+            write_file(
+                os.path.join(agents_dir, "fixed.md"),
+                "---\nmode: subagent\nmodel: p/fixed#high  # needs: image\n---\nbody\n",
+            )
+            write_file(os.path.join(agents_dir, "plain.md"), "body\n")
+
+            by_name = {
+                agent.name: agent
+                for agent in agents.discover_agents(agents_dir)
+            }
+            self.assertEqual(
+                sorted(by_name),
+                ["fixed", "image", "no_model", "placeholder", "plain"],
+            )
+            self.assertEqual(by_name["placeholder"].model_shape, "placeholder")
+            self.assertFalse(by_name["placeholder"].needs_image)
+            self.assertEqual(by_name["placeholder"].mode, "subagent")
+
+            self.assertEqual(by_name["image"].model_shape, "placeholder")
+            self.assertTrue(by_name["image"].needs_image)
+            self.assertEqual(by_name["image"].mode, "all")
+
+            self.assertEqual(by_name["no_model"].model_shape, "none")
+            self.assertFalse(by_name["no_model"].needs_image)
+            self.assertEqual(by_name["no_model"].mode, "primary")
+
+            self.assertEqual(by_name["fixed"].model_shape, "fixed")
+            self.assertEqual(by_name["fixed"].model_value, "p/fixed#high")
+            self.assertTrue(by_name["fixed"].needs_image)
+            self.assertEqual(by_name["fixed"].mode, "subagent")
+
+            self.assertEqual(by_name["plain"].model_shape, "none")
+            self.assertIsNone(by_name["plain"].mode)
+            self.assertIsNone(by_name["plain"].model_value)
+            self.assertFalse(by_name["plain"].needs_image)
+
+    def test_load_reads_modes_and_switches_for_known_agents(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "agents.conf")
+            write_file(
+                path,
+                "# comment\n"
+                "craft=provider/one#low\n"
+                "craft.mode=all\n"
+                "craft.use_selected_model=true\n"
+                "mind.mode=subagent\n"
+                "mind.use_selected_model=false\n"
+                "ghost.mode=primary\n"
+                "ghost.use_selected_model=true\n"
+                "ghost=provider/two\n",
+            )
+            config = agents.load_config(path, ["craft", "mind"])
+            self.assertEqual(
+                config.assignments, {"craft": "provider/one#low", "mind": ""}
+            )
+            self.assertEqual(
+                config.modes, {"craft": "all", "mind": "subagent"}
+            )
+            self.assertEqual(
+                config.use_selected_model, {"craft": "true", "mind": "false"}
+            )
+            self.assertEqual(
+                config.unknown_keys,
+                ["ghost.mode", "ghost.use_selected_model", "ghost"],
+            )
+
+    def test_load_missing_and_empty_settings_are_unset_without_warning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            template = os.path.join(tmp, "agents.example")
+            path = os.path.join(tmp, "agents.conf")
+            write_file(template, "# template\n")
+            config = agents.load_config(path, ["craft", "mind"], template)
+            self.assertEqual(config.modes, {"craft": "", "mind": ""})
+            self.assertEqual(
+                config.use_selected_model, {"craft": "", "mind": ""}
+            )
+            err = io.StringIO()
+            self.assertEqual(
+                agents.warn_invalid_settings(
+                    agents.discover_agents(os.path.join(tmp, "agents")),
+                    config,
+                    err,
+                ),
+                [],
+            )
+            self.assertEqual(err.getvalue(), "")
+
+            write_file(
+                path, "craft.mode=\nmind.use_selected_model=\n"
+            )
+            loaded = agents.load_config(path, ["craft", "mind"])
+            self.assertEqual(loaded.modes, {"craft": "", "mind": ""})
+            self.assertEqual(
+                loaded.use_selected_model, {"craft": "", "mind": ""}
+            )
+            err = io.StringIO()
+            craft = agents.Agent(name="craft", model_shape="placeholder")
+            mind = agents.Agent(name="mind", model_shape="none")
+            self.assertEqual(
+                agents.warn_invalid_settings([craft, mind], loaded, err), []
+            )
+            self.assertEqual(err.getvalue(), "")
+
+    def test_save_writes_modes_and_switches_only_when_set_preserving_crlf_comments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "agents.conf")
+            write_file(
+                path,
+                "# header\r\n"
+                "craft=provider/old#low\r\n"
+                "# keep me\r\n"
+                "craft.mode=primary\r\n"
+                "mind.use_selected_model=true\r\n"
+                "\r\n",
+            )
+            names = ["craft", "mind", "doubt"]
+            config = agents.load_config(path, names)
+            self.assertEqual(config.modes["craft"], "primary")
+            config.modes["craft"] = "all"
+            config.use_selected_model["craft"] = "true"
+            config.modes["doubt"] = "subagent"
+            config.assignments["doubt"] = "provider/new#high"
+            config.use_selected_model["mind"] = "false"
+            agents.save_config(path, config, names)
+
+            with open(path, "r", encoding="utf-8", newline="") as handle:
+                saved = handle.read()
+            self.assertEqual(
+                saved,
+                "# header\r\n"
+                "craft=provider/old#low\r\n"
+                "# keep me\r\n"
+                "craft.mode=all\r\n"
+                "mind.use_selected_model=false\r\n"
+                "\r\n"
+                "craft.use_selected_model=true\r\n"
+                "doubt=provider/new#high\r\n"
+                "doubt.mode=subagent\r\n",
+            )
+            reloaded = agents.load_config(path, names)
+            self.assertEqual(reloaded.modes["craft"], "all")
+            self.assertEqual(reloaded.modes["doubt"], "subagent")
+            self.assertEqual(reloaded.modes["mind"], "")
+            self.assertEqual(reloaded.use_selected_model["craft"], "true")
+            self.assertEqual(reloaded.use_selected_model["mind"], "false")
+            self.assertEqual(reloaded.use_selected_model["doubt"], "")
+            self.assertEqual(reloaded.assignments["doubt"], "provider/new#high")
+            self.assertEqual(reloaded.unknown_keys, [])
+
+    def test_save_from_template_appends_new_keys_only_when_set(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            template = os.path.join(tmp, "agents.example")
+            path = os.path.join(tmp, "agents.conf")
+            write_file(template, "# template\n")
+            config = agents.load_config(path, ["craft", "mind", "doubt"], template)
+            config.modes["craft"] = "subagent"
+            config.use_selected_model["mind"] = "true"
+            agents.save_config(path, config, ["craft", "mind", "doubt"])
+            with open(path, "r", encoding="utf-8", newline="") as handle:
+                self.assertEqual(
+                    handle.read(),
+                    "# template\n"
+                    "craft.mode=subagent\n"
+                    "mind.use_selected_model=true\n",
+                )
+
+    def test_agents_example_documents_mode_and_switch_keys(self):
+        with open(
+            os.path.join(REPO_ROOT, "agents.example"), "r", encoding="utf-8"
+        ) as handle:
+            text = handle.read()
+        self.assertIn("<agent>.mode=primary|subagent|all", text)
+        self.assertIn("<agent>.use_selected_model=true|false", text)
+        self.assertIn("disabled=", text)
+
+    def test_discovery_handles_quoted_and_commented_mode_and_fixed_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            agents_dir = os.path.join(tmp, "agents")
+            write_file(
+                os.path.join(agents_dir, "quoted.md"),
+                '---\nmode: "primary"  # main agent\n'
+                'model: "p/fixed#high"  # fixed\n---\nbody\n',
+            )
+            write_file(
+                os.path.join(agents_dir, "commented.md"),
+                "---\nmode: 'subagent' # only subagents\n"
+                "model: {{MODEL}}  # needs: image\n---\nbody\n",
+            )
+            write_file(
+                os.path.join(agents_dir, "fixed_comment.md"),
+                "---\nmode: all  # both\nmodel: p/fixed#high  # note\n---\nbody\n",
+            )
+            write_file(
+                os.path.join(agents_dir, "unclosed.md"),
+                "---\nmode: primary\nmodel: p/notfront\n",
+            )
+            by_name = {
+                agent.name: agent
+                for agent in agents.discover_agents(agents_dir)
+            }
+            quoted = by_name["quoted"]
+            self.assertEqual(quoted.mode, "primary")
+            self.assertEqual(quoted.model_shape, "fixed")
+            self.assertEqual(quoted.model_value, "p/fixed#high")
+            self.assertFalse(quoted.needs_image)
+
+            commented = by_name["commented"]
+            self.assertEqual(commented.mode, "subagent")
+            self.assertEqual(commented.model_shape, "placeholder")
+            self.assertTrue(commented.needs_image)
+
+            fixed_comment = by_name["fixed_comment"]
+            self.assertEqual(fixed_comment.mode, "all")
+            self.assertEqual(fixed_comment.model_shape, "fixed")
+            self.assertEqual(fixed_comment.model_value, "p/fixed#high")
+            self.assertFalse(fixed_comment.needs_image)
+
+            unclosed = by_name["unclosed"]
+            self.assertIsNone(unclosed.mode)
+            self.assertEqual(unclosed.model_shape, "none")
+
+    def test_save_preserves_comments_between_owned_keys_and_value_with_equals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "agents.conf")
+            write_file(
+                path,
+                "craft.mode=all\r\n"
+                "# between\r\n"
+                "craft.use_selected_model=true\r\n"
+                "ghost.key=left=right\r\n",
+            )
+            config = agents.load_config(path, ["craft", "mind"])
+            self.assertEqual(config.modes["craft"], "all")
+            self.assertEqual(config.use_selected_model["craft"], "true")
+            self.assertEqual(config.unknown_keys, ["ghost.key"])
+            config.modes["craft"] = "subagent"
+            config.use_selected_model["craft"] = "false"
+            agents.save_config(path, config, ["craft", "mind"])
+            with open(path, "r", encoding="utf-8", newline="") as handle:
+                saved = handle.read()
+            self.assertEqual(
+                saved,
+                "craft.mode=subagent\r\n"
+                "# between\r\n"
+                "craft.use_selected_model=false\r\n"
+                "ghost.key=left=right\r\n",
+            )
+
+
+class EffectiveSettingsTests(unittest.TestCase):
+    def test_effective_mode_uses_valid_setting_else_file_mode(self):
+        agent = agents.Agent(name="craft", model_shape="placeholder", mode="subagent")
+        self.assertEqual(
+            agents.effective_mode(agent, agents.Config()), "subagent"
+        )
+        self.assertEqual(
+            agents.effective_mode(
+                agent, agents.Config(modes={"craft": "all"})
+            ),
+            "all",
+        )
+        self.assertEqual(
+            agents.effective_mode(
+                agent, agents.Config(modes={"craft": "bogus"})
+            ),
+            "subagent",
+        )
+        self.assertEqual(
+            agents.effective_mode(
+                agent, agents.Config(modes={"craft": ""})
+            ),
+            "subagent",
+        )
+        no_mode = agents.Agent(name="craft", model_shape="placeholder")
+        self.assertIsNone(
+            agents.effective_mode(no_mode, agents.Config())
+        )
+        self.assertEqual(
+            agents.effective_mode(
+                no_mode, agents.Config(modes={"craft": "primary"})
+            ),
+            "primary",
+        )
+
+    def test_uses_selected_model_defaults_and_overrides(self):
+        none_agent = agents.Agent(name="mind", model_shape="none")
+        placeholder = agents.Agent(name="craft", model_shape="placeholder")
+        fixed = agents.Agent(name="fixed", model_shape="fixed")
+
+        self.assertTrue(agents.uses_selected_model(none_agent, agents.Config()))
+        self.assertFalse(agents.uses_selected_model(placeholder, agents.Config()))
+        self.assertFalse(agents.uses_selected_model(fixed, agents.Config()))
+
+        self.assertFalse(
+            agents.uses_selected_model(
+                none_agent, agents.Config(use_selected_model={"mind": "false"})
+            )
+        )
+        self.assertTrue(
+            agents.uses_selected_model(
+                placeholder,
+                agents.Config(use_selected_model={"craft": "true"}),
+            )
+        )
+        # Invalid values fall back to the file default.
+        self.assertTrue(
+            agents.uses_selected_model(
+                none_agent,
+                agents.Config(use_selected_model={"mind": "maybe"}),
+            )
+        )
+        self.assertFalse(
+            agents.uses_selected_model(
+                placeholder,
+                agents.Config(use_selected_model={"craft": "maybe"}),
+            )
+        )
+        # A fixed-model agent never uses the selected model.
+        self.assertFalse(
+            agents.uses_selected_model(
+                fixed,
+                agents.Config(use_selected_model={"fixed": "true"}),
+            )
+        )
+
+
+class SettingsWarningTests(unittest.TestCase):
+    def make_agents(self):
+        return {
+            "craft": agents.Agent(
+                name="craft", model_shape="placeholder", mode="subagent"
+            ),
+            "mind": agents.Agent(
+                name="mind", model_shape="none", mode="primary"
+            ),
+            "vision": agents.Agent(
+                name="vision",
+                model_shape="placeholder",
+                needs_image=True,
+                mode="subagent",
+            ),
+            "fixed": agents.Agent(
+                name="fixed",
+                model_shape="fixed",
+                model_value="p/fixed",
+                mode="subagent",
+            ),
+        }
+
+    def test_invalid_mode_warning_exact_and_falls_back(self):
+        craft = self.make_agents()["craft"]
+        config = agents.Config(modes={"craft": "bogus"})
+        err = io.StringIO()
+        warnings = agents.warn_invalid_settings([craft], config, err)
+        expected = (
+            "Warning: craft.mode: 'bogus' is not a mode (primary, subagent, all); "
+            "using the mode in agents/craft.md."
+        )
+        self.assertEqual(warnings, [expected])
+        self.assertEqual(err.getvalue(), expected + "\n")
+        self.assertEqual(agents.effective_mode(craft, config), "subagent")
+
+    def test_invalid_switch_warning_exact_and_falls_back(self):
+        mind = self.make_agents()["mind"]
+        craft = self.make_agents()["craft"]
+        config = agents.Config(
+            use_selected_model={"mind": "maybe", "craft": "maybe"}
+        )
+        err = io.StringIO()
+        warnings = agents.warn_invalid_settings([mind, craft], config, err)
+        self.assertEqual(
+            warnings,
+            [
+                "Warning: mind.use_selected_model: 'maybe' is not true or false; using the default.",
+                "Warning: craft.use_selected_model: 'maybe' is not true or false; using the default.",
+            ],
+        )
+        self.assertEqual(err.getvalue(), "\n".join(warnings) + "\n")
+        self.assertTrue(agents.uses_selected_model(mind, config))
+        self.assertFalse(agents.uses_selected_model(craft, config))
+
+    def test_assignment_unused_by_switch_on_or_fixed_is_not_checked(self):
+        craft = self.make_agents()["craft"]
+        fixed = self.make_agents()["fixed"]
+        config = agents.Config(
+            assignments={"craft": "not-a-model", "fixed": "not-a-model"},
+            use_selected_model={"craft": "true"},
+        )
+        err = io.StringIO()
+        self.assertEqual(
+            agents.warn_invalid_assignments([craft, fixed], config, err), []
+        )
+        self.assertEqual(err.getvalue(), "")
+
+        # Switching off brings the assignment back into validation.
+        config.use_selected_model["craft"] = "false"
+        err = io.StringIO()
+        warnings = agents.warn_invalid_assignments(
+            [craft, fixed], config, err
+        )
+        self.assertEqual(
+            warnings,
+            ["Warning: craft: 'not-a-model' is not a valid model assignment."],
+        )
+        self.assertEqual(err.getvalue(), warnings[0] + "\n")
+
+    def test_unknown_agent_setting_key_is_an_unknown_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "agents.conf")
+            write_file(
+                path,
+                "ghost.mode=primary\n"
+                "ghost.use_selected_model=true\n"
+                "craft.mode=all\n",
+            )
+            config = agents.load_config(path, ["craft"])
+            self.assertEqual(
+                config.unknown_keys,
+                ["ghost.mode", "ghost.use_selected_model"],
+            )
+            err = io.StringIO()
+            agents._notify_unknown_keys(config, err)
+            self.assertEqual(
+                err.getvalue().splitlines(),
+                [
+                    "Notice: ignoring unknown agent key 'ghost.mode'",
+                    "Notice: ignoring unknown agent key 'ghost.use_selected_model'",
+                ],
+            )
+
+    def test_mind_subagent_warning_exact(self):
+        mind = self.make_agents()["mind"]
+        craft = self.make_agents()["craft"]
+        err = io.StringIO()
+        warnings = agents.warn_mode_setting(mind, "subagent", err)
+        expected = (
+            "Warning: mind owns /start and /update. As a subagent-only agent it "
+            "cannot be selected, so those commands stop working; use primary or all."
+        )
+        self.assertEqual(warnings, [expected])
+        self.assertEqual(err.getvalue(), expected + "\n")
+
+        err = io.StringIO()
+        self.assertEqual(agents.warn_mode_setting(mind, "primary", err), [])
+        self.assertEqual(agents.warn_mode_setting(mind, "all", err), [])
+        self.assertEqual(agents.warn_mode_setting(craft, "subagent", err), [])
+        self.assertEqual(err.getvalue(), "")
+
+    def test_needs_image_switch_on_warning_exact(self):
+        vision = self.make_agents()["vision"]
+        craft = self.make_agents()["craft"]
+        err = io.StringIO()
+        warnings = agents.warn_switch_setting(vision, True, err)
+        expected = (
+            "Warning: vision needs image input; the model picked in opencode "
+            "is not checked."
+        )
+        self.assertEqual(warnings, [expected])
+        self.assertEqual(err.getvalue(), expected + "\n")
+
+        err = io.StringIO()
+        self.assertEqual(agents.warn_switch_setting(vision, False, err), [])
+        self.assertEqual(agents.warn_switch_setting(craft, True, err), [])
+        self.assertEqual(err.getvalue(), "")
+
+    def test_cmd_list_prints_invalid_setting_warnings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_file(
+                os.path.join(tmp, "agents", "craft.md"),
+                "---\nmode: subagent\nmodel: {{MODEL}}\n---\nbody\n",
+            )
+            write_file(
+                os.path.join(tmp, "agents", "mind.md"),
+                "---\nmode: primary\n---\nbody\n",
+            )
+            write_file(os.path.join(tmp, "agents.example"), "# template\n")
+            write_file(
+                os.path.join(tmp, "agents.conf"),
+                "craft.mode=bogus\nmind.use_selected_model=maybe\n",
+            )
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_list(
+                agents.Settings(root=tmp), out=out, err=err
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                err.getvalue().splitlines(),
+                [
+                    "Warning: craft.mode: 'bogus' is not a mode (primary, subagent, all); using the mode in agents/craft.md.",
+                    "Warning: mind.use_selected_model: 'maybe' is not true or false; using the default.",
+                ],
+            )
+
+
+class DeploySettingsTests(unittest.TestCase):
+    def deploy(self, tmp, conf):
+        write_file(os.path.join(tmp, "agents.example"), "# template\n")
+        write_file(os.path.join(tmp, "agents.conf"), conf)
+        config_dir = os.path.join(tmp, "config")
+        out, err = io.StringIO(), io.StringIO()
+        rc = agents.cmd_deploy(
+            agents.Settings(
+                root=tmp, config_dir=config_dir, config_dir_explicit=True
+            ),
+            opencode="/fake/opencode",
+            runner=lambda cmd: (_ for _ in ()).throw(
+                AssertionError("opencode must not run")
+            ),
+            out=out,
+            err=err,
+        )
+        return rc, out.getvalue(), err.getvalue(), config_dir
+
+    def read(self, *parts):
+        with open(
+            os.path.join(*parts), "r", encoding="utf-8", newline=""
+        ) as handle:
+            return handle.read()
+
+    def test_deploy_scratch_repo_produces_each_row_of_the_table(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_file(
+                os.path.join(tmp, "agents", "fixed.md"),
+                "---\ndescription: fixed\nmode: subagent\n"
+                "model: p/fixed#high  # needs: image\n---\nfixed body\n",
+            )
+            write_file(
+                os.path.join(tmp, "agents", "on.md"),
+                "---\nmode: subagent\nmodel: {{MODEL}}\n---\non body\n",
+            )
+            write_file(
+                os.path.join(tmp, "agents", "none_on.md"),
+                "---\nmode: primary\n---\nnone on body\n",
+            )
+            write_file(
+                os.path.join(tmp, "agents", "off.md"),
+                "---\nmode: subagent\n"
+                "model: {{MODEL}}  # needs: image\n---\noff body\n",
+            )
+            write_file(
+                os.path.join(tmp, "agents", "none_off.md"),
+                "---\nmode: primary\ndescription: no model line\n---\n"
+                "none off body\n",
+            )
+            write_file(
+                os.path.join(tmp, "agents", "empty_placeholder.md"),
+                "---\nmode: subagent\nmodel: {{MODEL}}\n---\nbody\n",
+            )
+            write_file(
+                os.path.join(tmp, "agents", "empty_none.md"),
+                "---\nmode: primary\n---\nbody\n",
+            )
+            conf = (
+                "fixed=p/ignored#low\n"
+                "fixed.use_selected_model=true\n"
+                "on=p/unused#low\n"
+                "on.use_selected_model=true\n"
+                "none_on.use_selected_model=true\n"
+                "off=p/used#low\n"
+                "none_off=p/insert\n"
+                "none_off.use_selected_model=false\n"
+                "empty_placeholder=\n"
+                "empty_placeholder.use_selected_model=false\n"
+                "empty_none.use_selected_model=false\n"
+                "disabled=\n"
+            )
+            rc, out, err, config_dir = self.deploy(tmp, conf)
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(err, "")
+
+            # Fixed model: the file is written as-is with its line untouched.
+            self.assertEqual(
+                self.read(config_dir, "agents", "fixed.md"),
+                "---\ndescription: fixed\nmode: subagent\n"
+                "model: p/fixed#high  # needs: image\n---\nfixed body\n",
+            )
+            # Managed, switch on: model line removed, summary -> default.
+            self.assertEqual(
+                self.read(config_dir, "agents", "on.md"),
+                "---\nmode: subagent\n---\non body\n",
+            )
+            self.assertEqual(
+                self.read(config_dir, "agents", "none_on.md"),
+                "---\nmode: primary\n---\nnone on body\n",
+            )
+            # Managed, switch off with an assignment: model line written.
+            self.assertEqual(
+                self.read(config_dir, "agents", "off.md"),
+                "---\nmode: subagent\nmodel: p/used#low\n---\noff body\n",
+            )
+            # No model line: it is inserted (the mode line already exists).
+            self.assertEqual(
+                self.read(config_dir, "agents", "none_off.md"),
+                "---\nmodel: p/insert\nmode: primary\n"
+                "description: no model line\n---\nnone off body\n",
+            )
+            # Managed, switch off, no assignment: not written.
+            self.assertFalse(
+                os.path.exists(
+                    os.path.join(config_dir, "agents", "empty_placeholder.md")
+                )
+            )
+            self.assertFalse(
+                os.path.exists(
+                    os.path.join(config_dir, "agents", "empty_none.md")
+                )
+            )
+            self.assertEqual(
+                agents.load_manifest(config_dir),
+                [
+                    "agents/fixed.md",
+                    "agents/none_off.md",
+                    "agents/none_on.md",
+                    "agents/off.md",
+                    "agents/on.md",
+                ],
+            )
+            self.assertEqual(
+                out.splitlines(),
+                [
+                    "empty_none -> (no model)",
+                    "empty_placeholder -> (no model)",
+                    "fixed -> p/fixed#high",
+                    "none_off -> p/insert",
+                    "none_on -> default",
+                    "off -> p/used#low",
+                    "on -> default",
+                ],
+            )
+
+    def test_deploy_replaces_mode_and_inserts_it_when_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_file(
+                os.path.join(tmp, "agents", "replaced.md"),
+                "---\ndescription: mode replaced\nmode: subagent\n"
+                "model: {{MODEL}}\n---\nbody\n",
+            )
+            write_file(
+                os.path.join(tmp, "agents", "inserted.md"),
+                "---\ndescription: mode inserted\nmodel: {{MODEL}}\n---\nbody\n",
+            )
+            write_file(
+                os.path.join(tmp, "agents", "both.md"),
+                "---\ndescription: both inserted\n---\nbody\n",
+            )
+            write_file(
+                os.path.join(tmp, "agents", "plain.md"),
+                "---\nmodel: {{MODEL}}\n---\nbody\n",
+            )
+            conf = (
+                "replaced=p/replaced#low\n"
+                "replaced.mode=primary\n"
+                "inserted=p/inserted\n"
+                "inserted.mode=all\n"
+                "both=p/both#high\n"
+                "both.mode=subagent\n"
+                "both.use_selected_model=false\n"
+                "plain=p/plain\n"
+            )
+            rc, out, err, config_dir = self.deploy(tmp, conf)
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(
+                self.read(config_dir, "agents", "replaced.md"),
+                "---\ndescription: mode replaced\nmode: primary\n"
+                "model: p/replaced#low\n---\nbody\n",
+            )
+            self.assertEqual(
+                self.read(config_dir, "agents", "inserted.md"),
+                "---\nmode: all\ndescription: mode inserted\n"
+                "model: p/inserted\n---\nbody\n",
+            )
+            self.assertEqual(
+                self.read(config_dir, "agents", "both.md"),
+                "---\nmode: subagent\nmodel: p/both#high\n"
+                "description: both inserted\n---\nbody\n",
+            )
+            self.assertEqual(
+                self.read(config_dir, "agents", "plain.md"),
+                "---\nmodel: p/plain\n---\nbody\n",
+            )
+
+    def test_deploy_fixed_file_untouched_and_mode_setting_only_changes_mode(self):
+        original = (
+            "---\ndescription: fixed\nmode: subagent\n"
+            "model: p/fixed#high  # needs: image\n---\n"
+            "model: {{MODEL}}\n# needs: image\nbody\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            write_file(
+                os.path.join(tmp, "agents", "fixed.md"), original
+            )
+            rc, out, err, config_dir = self.deploy(
+                tmp,
+                "fixed=p/other#low\n"
+                "fixed.use_selected_model=true\n",
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(
+                self.read(config_dir, "agents", "fixed.md"), original
+            )
+            self.assertIn("fixed -> p/fixed#high", out.splitlines())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            write_file(
+                os.path.join(tmp, "agents", "fixed.md"), original
+            )
+            rc, out, err, config_dir = self.deploy(
+                tmp, "fixed.mode=all\n"
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(
+                self.read(config_dir, "agents", "fixed.md"),
+                "---\ndescription: fixed\nmode: all\n"
+                "model: p/fixed#high  # needs: image\n---\n"
+                "model: {{MODEL}}\n# needs: image\nbody\n",
+            )
+
+    def test_deploy_prompt_body_never_changes(self):
+        body = (
+            "model: {{MODEL}}\n"
+            "mode: subagent\n"
+            "model: {{MODEL}}  # needs: image\n"
+            "# needs: image\n"
+            "a line with {{MODEL}} only\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            write_file(
+                os.path.join(tmp, "agents", "managed.md"),
+                "---\nmode: subagent\nmodel: {{MODEL}}  # needs: image\n---\n"
+                + body,
+            )
+            rc, out, err, config_dir = self.deploy(
+                tmp, "managed=p/m#high\nmanaged.mode=primary\n"
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(
+                self.read(config_dir, "agents", "managed.md"),
+                "---\nmode: primary\nmodel: p/m#high\n---\n" + body,
+            )
+
+    def test_deploy_preserves_crlf_when_inserting_and_replacing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_file(
+                os.path.join(tmp, "agents", "a.md"),
+                "---\r\ndescription: x\r\n"
+                "model: {{MODEL}}  # needs: image\r\n---\r\nbody\r\n",
+            )
+            write_file(
+                os.path.join(tmp, "agents", "b.md"),
+                "---\r\nmode: primary\r\n---\r\nbody\r\n",
+            )
+            conf = (
+                "a=p/a#low\n"
+                "a.mode=all\n"
+                "b=p/b\n"
+                "b.use_selected_model=false\n"
+            )
+            rc, out, err, config_dir = self.deploy(tmp, conf)
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(
+                self.read(config_dir, "agents", "a.md"),
+                "---\r\nmode: all\r\ndescription: x\r\n"
+                "model: p/a#low\r\n---\r\nbody\r\n",
+            )
+            self.assertEqual(
+                self.read(config_dir, "agents", "b.md"),
+                "---\r\nmodel: p/b\r\nmode: primary\r\n---\r\nbody\r\n",
+            )
+
+    def test_deploy_warns_for_invalid_settings_and_uses_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_file(
+                os.path.join(tmp, "agents", "craft.md"),
+                "---\nmode: subagent\nmodel: {{MODEL}}\n---\nbody\n",
+            )
+            rc, out, err, config_dir = self.deploy(
+                tmp,
+                "craft=not-a-model\n"
+                "craft.mode=bogus\n"
+                "craft.use_selected_model=maybe\n",
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                err.splitlines(),
+                [
+                    "Warning: craft.mode: 'bogus' is not a mode (primary, subagent, all); using the mode in agents/craft.md.",
+                    "Warning: craft.use_selected_model: 'maybe' is not true or false; using the default.",
+                    "Warning: craft: 'not-a-model' is not a valid model assignment.",
+                ],
+            )
+            self.assertEqual(
+                self.read(config_dir, "agents", "craft.md"),
+                "---\nmode: subagent\nmodel: not-a-model\n---\nbody\n",
+            )
 
 
 class CatalogTests(unittest.TestCase):
@@ -1303,8 +2119,8 @@ class InteractiveHelperTests(unittest.TestCase):
     def test_main_screen_rows_and_refresh_summary(self):
         catalog = agents.parse_catalog(fixture_payload())
         catalog.fetched_at = 1000.0
-        hands = agents.Agent(name="hands", assignable=True, needs_image=False)
-        mind = agents.Agent(name="mind", assignable=False, needs_image=False)
+        hands = agents.Agent(name="hands", model_shape="placeholder", needs_image=False)
+        mind = agents.Agent(name="mind", model_shape="none", needs_image=False)
         config = agents.Config(
             assignments={"hands": "opencode-go/deepseek-v4.1-flash#low", "mind": ""}
         )
@@ -1326,7 +2142,7 @@ class InteractiveHelperTests(unittest.TestCase):
         )
 
     def test_agent_screen_shows_model_and_effort_and_hides_pickers_when_not_assignable(self):
-        hands = agents.Agent(name="hands", assignable=True, needs_image=False)
+        hands = agents.Agent(name="hands", model_shape="placeholder", needs_image=False)
         config = agents.Config(assignments={"hands": "p/model#high"})
         assignable_lines = agents.render_agent_screen(hands, config)
         self.assertEqual(assignable_lines[0], "hands — on")
@@ -1338,12 +2154,12 @@ class InteractiveHelperTests(unittest.TestCase):
         self.assertIn("  4) disable in one repo", assignable_lines)
         self.assertEqual(assignable_lines[-1], "  0) back")
 
-        vision = agents.Agent(name="vision", assignable=True, needs_image=True)
+        vision = agents.Agent(name="vision", model_shape="placeholder", needs_image=True)
         empty_lines = agents.render_agent_screen(vision, agents.Config())
         self.assertIn("  model    (none)", empty_lines)
         self.assertIn("  effort   –", empty_lines)
 
-        mind = agents.Agent(name="mind", assignable=False, needs_image=False)
+        mind = agents.Agent(name="mind", model_shape="none", needs_image=False)
         off_config = agents.Config(disabled=["mind"])
         mind_lines = agents.render_agent_screen(mind, off_config)
         self.assertEqual(mind_lines[0], "mind — off")
@@ -1482,7 +2298,7 @@ class InteractiveHelperTests(unittest.TestCase):
         )
 
     def test_disable_in_repo_fixture_missing_file_asks_before_creating(self):
-        agent = agents.Agent(name="vision", assignable=True, needs_image=True)
+        agent = agents.Agent(name="vision", model_shape="placeholder", needs_image=True)
         with tempfile.TemporaryDirectory() as tmp:
             answers = [tmp, "y", "n"]
             prompts = []
@@ -1511,7 +2327,7 @@ class InteractiveHelperTests(unittest.TestCase):
             )
 
     def test_disable_in_repo_fixture_present_file_twice_does_not_duplicate(self):
-        agent = agents.Agent(name="vision", assignable=True, needs_image=True)
+        agent = agents.Agent(name="vision", model_shape="placeholder", needs_image=True)
         with tempfile.TemporaryDirectory() as tmp:
             agents_md = os.path.join(tmp, "AGENTS.md")
             with open(agents_md, "w", encoding="utf-8", newline="") as handle:

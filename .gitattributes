@@ -4,3 +4,5 @@
 # Force LF for scripts and markdown regardless of core.autocrlf
 *.sh text eol=lf
 *.md text eol=lf
+*.py text eol=lf
+*.example text eol=lf
