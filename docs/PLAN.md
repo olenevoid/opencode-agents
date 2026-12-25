@@ -1,6 +1,6 @@
 # Plan
 
-Status: phases 1 to 6 are implemented. Phase 6 has open fixes in `docs/tasks/phase-06-fixes.md`. Nothing is pushed. The user deploys by hand, see "After the last task".
+Status: phases 1 to 6 are implemented and reviewed. Phase 6 fixes are done (`docs/tasks/phase-06-fixes.md`). Nothing is pushed. The user deploys by hand, see "After the last task".
 
 | Phase | Tasks | File | Done |
 |---|---|---|---|
