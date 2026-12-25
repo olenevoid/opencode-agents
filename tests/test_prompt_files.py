@@ -447,11 +447,11 @@ class PromptFileContractTests(unittest.TestCase):
                 positions.append(text.index(needle))
             self.assertEqual(positions, sorted(positions), path)
 
-    def test_update_marker_handoff_in_spec_and_readmes(self):
+    def test_update_d25_writing_in_spec_and_readmes(self):
         expected = {
             SPEC_PATH: (
-                "only the block (the text between the markers)",
-                "edit between the markers",
+                "Writing follows D25: `mind` writes `AGENTS.md` itself and shows the `git diff` afterwards.",
+                "only the block (the text between the markers) is rewritten",
                 "the whole file is not sent",
             ),
             os.path.join(REPO_ROOT, "README.md"): (
