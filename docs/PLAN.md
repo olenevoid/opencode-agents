@@ -1,6 +1,6 @@
 # Plan
 
-Status: phases 1 to 4 are implemented and reviewed. Phase 5 is planned and not started. Nothing is pushed. The user deploys by hand, see "After the last task".
+Status: phases 1 to 5 are implemented and reviewed. Nothing is pushed. The user deploys by hand, see "After the last task".
 
 | Phase | Tasks | File | Done |
 |---|---|---|---|
@@ -8,7 +8,7 @@ Status: phases 1 to 4 are implemented and reviewed. Phase 5 is planned and not s
 | 2. Settings tool | 4 | `docs/tasks/phase-02.md` | [x] |
 | 3. Agents, prompts, `/start` | 6 | `docs/tasks/phase-03.md` | [x] |
 | 4. READMEs | 1 | `docs/tasks/phase-04.md` | [x] |
-| 5. `vision` as a worker, mode and model settings, `/update`, language | 5 | `docs/tasks/phase-05.md` | [ ] |
+| 5. `vision` as a worker, mode and model settings, `/update`, language | 5 (+ 11 fixes) | `docs/tasks/phase-05.md`, `docs/tasks/phase-05-fixes.md` | [x] |
 
 Spec: `docs/SPEC.md`. Verified facts: `docs/v2-facts.md`.
 
@@ -49,4 +49,7 @@ These rules bound every worker during the upgrade. They are kept as a record.
 The user deploys for real:
 
 1. Run `./agents.py`, assign models to `vision` and `doubt`, and check the screens. `craft` already carries the model the old tool had. Each deploy reloads opencode, so a new session sees the new agents after the reload; an open session was not tested and should be reopened.
-2. Delete `~/.config/opencode/agents/hands.md`. The old tool deployed it, so the new tool never removes it.
+2. Delete `~/.config/opencode/agents/hands.md`. The old tool deployed it, so the new tool never removes it. It was still present on 2026-12-25, during phase 5.
+3. After phase 5: no new setting is required. The defaults keep today's behavior, with three changes that apply on the next deploy: `vision` is a worker with `craft`'s permissions and mode `all`; `/update` is deployed next to `/start`; the agents follow the `# Language` section of a project's `AGENTS.md` and write English without it.
+4. Existing projects get the marked `# Workflow` block by running `/update` once.
+5. Open checks from the phase 5 review (`docs/reviews/phase-05.md`): whether the TUI agent picker lists a `subagent`-only `mind`; whether a subagent without a model line inherits its parent's model or the session default (the SPEC and READMEs state the former); the "yes" path for peak hours and a non-English language answer, as produced by a model.
