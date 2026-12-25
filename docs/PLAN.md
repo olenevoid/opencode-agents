@@ -9,6 +9,7 @@ Status: phases 1 to 5 are implemented and reviewed. Nothing is pushed. The user 
 | 3. Agents, prompts, `/start` | 6 | `docs/tasks/phase-03.md` | [x] |
 | 4. READMEs | 1 | `docs/tasks/phase-04.md` | [x] |
 | 5. `vision` as a worker, mode and model settings, `/update`, language | 5 (+ 11 fixes) | `docs/tasks/phase-05.md`, `docs/tasks/phase-05-fixes.md` | [x] |
+| 6. `insight` rebrand, phase files, consults, root edit rights | 6 | `docs/tasks/phase-06.md` | [ ] |
 
 Spec: `docs/SPEC.md`. Verified facts: `docs/v2-facts.md`.
 
@@ -19,6 +20,7 @@ Spec: `docs/SPEC.md`. Verified facts: `docs/v2-facts.md`.
 3. Phase 3 adds the agents and rewrites the prompts against the finished tool.
 4. Phase 4 documents the final state in English and Russian.
 5. Phase 5 makes `vision` a worker and gives every agent a mode setting and a "use the model picked in opencode" switch in the tool (5.1, 5.2). The prompts follow (5.3), then `/start` learns markers, a clearer peak-hours question and the language question, and `/update` arrives (5.4). The spec and both READMEs are written last, from the real output (5.5). Its decisions and design are at the top of `docs/tasks/phase-05.md`.
+6. Phase 6 turns `doubt` into `insight` (plan, review, consult), renames task files to phase files under `docs/phases/` with an `/update` migration, gives `mind` two root files to edit, moves consults into the spawn prompt, and de-slops the prompts. Design and decisions are at the top of `docs/tasks/phase-06.md`.
 
 ## Names
 
