@@ -1310,7 +1310,7 @@ class InteractiveHelperTests(unittest.TestCase):
         )
         lines = agents.render_main_screen([hands, mind], config, catalog, now=1120.0)
         text = "\n".join(lines)
-        self.assertEqual(lines[0], "Mind & Craft — agent settings")
+        self.assertEqual(lines[0], "OpenCode agents — agent settings")
         self.assertIn("1) hands", text)
         self.assertIn("2) mind", text)
         self.assertIn("opencode-go/deepseek-v4.1-flash", text)
@@ -1334,9 +1334,9 @@ class InteractiveHelperTests(unittest.TestCase):
         self.assertIn("  effort   high", assignable_lines)
         self.assertIn("  1) change model", assignable_lines)
         self.assertIn("  2) change effort", assignable_lines)
-        self.assertIn("  3) back", assignable_lines)
-        self.assertIn("  4) turn off everywhere", assignable_lines)
-        self.assertIn("  5) disable in one repo", assignable_lines)
+        self.assertIn("  3) turn off everywhere", assignable_lines)
+        self.assertIn("  4) disable in one repo", assignable_lines)
+        self.assertEqual(assignable_lines[-1], "  0) back")
 
         vision = agents.Agent(name="vision", assignable=True, needs_image=True)
         empty_lines = agents.render_agent_screen(vision, agents.Config())
@@ -1351,8 +1351,9 @@ class InteractiveHelperTests(unittest.TestCase):
         self.assertIn("  effort   –", mind_lines)
         self.assertNotIn("  1) change model", mind_lines)
         self.assertNotIn("  2) change effort", mind_lines)
-        self.assertIn("  4) turn on everywhere", mind_lines)
-        self.assertIn("  5) disable in one repo", mind_lines)
+        self.assertIn("  3) turn on everywhere", mind_lines)
+        self.assertIn("  4) disable in one repo", mind_lines)
+        self.assertEqual(mind_lines[-1], "  0) back")
 
     def test_filter_models_and_more_than_30_rule(self):
         catalog = agents.parse_catalog(fixture_payload())
@@ -1699,7 +1700,7 @@ class AssignmentWarningTests(unittest.TestCase):
     def test_both_ui_screens_report_invalid_assignment(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.setup_repo(tmp, "craft=not-a-model\n")
-            answers = iter(["1", "3", "q"])
+            answers = iter(["1", "0", "q"])
             out, err = io.StringIO(), io.StringIO()
             with mock.patch("subprocess.run", side_effect=AssertionError("no opencode")):
                 rc = agents.cmd_ui(
@@ -1783,7 +1784,7 @@ class InteractiveLoopTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(err, "")
             self.assertNotIn("Traceback", out)
-            self.assertIn("Mind & Craft — agent settings", out)
+            self.assertIn("OpenCode agents — agent settings", out)
 
     def test_keyboard_interrupt_at_later_prompt_exits_zero_without_traceback(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1796,6 +1797,26 @@ class InteractiveLoopTests(unittest.TestCase):
             self.assertEqual(err, "")
             self.assertNotIn("Traceback", out)
             self.assertIn("hands — on", out)
+
+    def test_agent_menu_unknown_choice_and_disable_in_one_repo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            repo = os.path.join(tmp, "repo")
+            os.makedirs(repo)
+            agents_md = os.path.join(repo, "AGENTS.md")
+            with open(agents_md, "w", encoding="utf-8", newline="") as handle:
+                handle.write("# Workflow\n\nRules.\n")
+            rc, out, err = self.run_ui(
+                tmp,
+                input_fn=self.scripted(
+                    ["1", "5", "4", repo, "y", "0", "q"]
+                ),
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(err, "")
+            self.assertIn("Unknown choice.", out)
+            with open(agents_md, "r", encoding="utf-8", newline="") as handle:
+                self.assertIn("Disabled: hands", handle.read())
 
     def test_scripted_session_applies_changes_and_deploys_without_opencode(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1827,9 +1848,9 @@ class InteractiveLoopTests(unittest.TestCase):
                 "2",
                 "2",
                 "3",
-                "4",
-                "4",
                 "3",
+                "3",
+                "0",
                 "q",
             ]
             rc, out, err = self.run_ui(

@@ -1000,7 +1000,7 @@ def render_main_screen(
     now: Optional[float] = None,
 ) -> List[str]:
     rows = render_agent_rows(agents_list, config)
-    lines = ["Mind & Craft — agent settings", ""]
+    lines = ["OpenCode agents — agent settings", ""]
     for index, row in enumerate(rows, 1):
         lines.append("  {}) {}".format(index, row))
     lines.append("")
@@ -1031,13 +1031,13 @@ def render_agent_screen(agent: Agent, config: Config) -> List[str]:
     if agent.assignable:
         lines.append("  1) change model")
         lines.append("  2) change effort")
-    lines.append("  3) back")
     lines.append(
-        "  4) {}".format(
+        "  3) {}".format(
             "turn on everywhere" if state == "off" else "turn off everywhere"
         )
     )
-    lines.append("  5) disable in one repo")
+    lines.append("  4) disable in one repo")
+    lines.append("  0) back")
     return lines
 
 
@@ -1360,7 +1360,7 @@ def _agent_menu(settings, agent_name, catalog, fetcher, read, out, err):
             print(line, file=out)
         print("", file=out)
         choice = read("> ").strip()
-        if choice in ("", "3"):
+        if choice in ("", "0"):
             return catalog
         if choice == "1" and agent.assignable:
             catalog = _ui_change_model(
@@ -1370,9 +1370,9 @@ def _agent_menu(settings, agent_name, catalog, fetcher, read, out, err):
             catalog = _ui_change_effort(
                 settings, agent, config, catalog, fetcher, read, out, err
             )
-        elif choice == "4":
+        elif choice == "3":
             _ui_toggle_everywhere(settings, agent, config, out, err)
-        elif choice == "5":
+        elif choice == "4":
             _ui_disable_in_repo(agent, read, out, err)
         else:
             print("Unknown choice.", file=out)

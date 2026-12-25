@@ -12,7 +12,7 @@ Written last, from the real state of the repo. Run `./agents.py`, `./agents.py -
 
 Do:
 
-- Title: "Mind & Craft for OpenCode", with one line for the whole set: mind plans, craft builds, vision sees, doubt questions.
+- Title: "OpenCode agents", with one line for the whole set: mind plans, craft builds, vision sees, doubt questions.
 - Same sections in the same order in both files. The first line of each links to the other: "English | Русский".
 - Sections: the idea (one line per agent), quick start, the loop and the gate, the settings tool (screens and commands), disabling (global, per repo, hard per repo), adding your own agent (the two markers), upgrading from `set-models.sh`, files, the legacy branch.
 - The upgrade note: the old worker was called `hands`. Delete `~/.config/opencode/agents/hands.md` once, because the new tool never removes a file it did not deploy.

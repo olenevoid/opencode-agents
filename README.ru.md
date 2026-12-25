@@ -1,6 +1,6 @@
 [English](README.md) | Русский
 
-# Mind & Craft for OpenCode
+# OpenCode agents
 
 mind планирует, craft строит, vision видит, doubt сомневается.
 
@@ -91,7 +91,7 @@ vision  on   (no model)  effort: -  needs image
 Главный экран:
 
 ```
-Mind & Craft — agent settings
+OpenCode agents — agent settings
 
   1) craft   on   provider/model  effort: default
   2) doubt   on   (no model)  effort: -
@@ -113,9 +113,9 @@ vision — on
 
   1) change model
   2) change effort
-  3) back
-  4) turn off everywhere
-  5) disable in one repo
+  3) turn off everywhere
+  4) disable in one repo
+  0) back
 ```
 
 | Команда | Действие |

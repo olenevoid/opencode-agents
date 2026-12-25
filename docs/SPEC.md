@@ -143,7 +143,7 @@ Validation for `set`:
 Plain numbered menus with `input()` only. No curses, no packages. Ctrl-C and end of input exit cleanly.
 
 ```
-Mind & Craft — agent settings
+OpenCode agents — agent settings
 
   1) craft    on   opencode-go/deepseek-v4.1-flash   effort: default
   2) vision   on   (no model yet)
@@ -161,9 +161,9 @@ vision — on
 
   1) change model
   2) change effort
-  3) back
-  4) turn off everywhere
-  5) disable in one repo
+  3) turn off everywhere
+  4) disable in one repo
+  0) back
 ```
 
 - Main screen: one row per agent with its state. `r` forces a catalog refresh; the picker otherwise fetches when it opens.
@@ -247,7 +247,7 @@ Input: phase name, completed tasks, commit range, pointers to SPEC and PLAN. It 
 
 ## 7. README
 
-- Title: "Mind & Craft for OpenCode", with one line for the whole set: mind plans, craft builds, vision sees, doubt questions.
+- Title: "OpenCode agents", with one line for the whole set: mind plans, craft builds, vision sees, doubt questions.
 - `README.md` is English and the default. `README.ru.md` is Russian. Each opens with a link to the other.
 - Same sections in the same order. Written last, from the real output of the tool.
 - Sections: the idea (one line per agent), quick start, the loop and the gate, the settings tool, disabling, adding your own agent, upgrading from `set-models.sh`, files, the legacy branch.
