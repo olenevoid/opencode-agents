@@ -3293,13 +3293,50 @@ class InteractiveLoopTests(unittest.TestCase):
             )
             self.assertEqual(rc, 0, err)
             self.assertEqual(err, "")
-            message = (
+            switch_on_message = (
                 'Turn off "use the model picked in opencode" and assign a model first.'
             )
-            self.assertEqual(out.count(message), 2)
+            switch_off_message = "Assign a model first."
+            lines = out.splitlines()
+            # craft (first, switch off) gets the plain message; mind (second,
+            # switch on by default) gets the one that mentions the switch.
+            self.assertEqual(lines.count(switch_off_message), 1)
+            self.assertEqual(lines.count(switch_on_message), 1)
+            self.assertLess(
+                lines.index(switch_off_message),
+                lines.index(switch_on_message),
+            )
             self.assertNotIn("Applied.", out)
             self.assertEqual(
                 self.read(tmp, "agents.conf"), "# template\n"
+            )
+
+    def test_scripted_effort_picker_reads_switch_from_saved_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_agent(tmp, "mind", "---\nmode: primary\n---\nbody\n")
+            write_file(os.path.join(tmp, "agents.example"), "# template\n")
+            write_file(os.path.join(tmp, "agents.conf"), "# template\n")
+            rc, out, err = self.run_ui(
+                tmp,
+                input_fn=self.scripted(["1", "3", "4", "3", "4", "3", "0", "q"]),
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(err, "")
+            switch_on_message = (
+                'Turn off "use the model picked in opencode" and assign a model first.'
+            )
+            switch_off_message = "Assign a model first."
+            lines = out.splitlines()
+            self.assertEqual(lines.count(switch_on_message), 2)
+            self.assertEqual(lines.count(switch_off_message), 1)
+            first = lines.index(switch_on_message)
+            second = lines.index(switch_off_message)
+            last = len(lines) - 1 - lines[::-1].index(switch_on_message)
+            self.assertLess(first, second)
+            self.assertLess(second, last)
+            self.assertEqual(
+                self.read(tmp, "agents.conf"),
+                "# template\nmind.use_selected_model=true\n",
             )
 
     def test_scripted_fixed_agent_has_no_model_effort_or_switch_option(self):

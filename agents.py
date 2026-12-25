@@ -1637,9 +1637,15 @@ def _ui_change_model(settings, agent, config, catalog, fetcher, read, out, err):
 def _ui_change_effort(settings, agent, config, catalog, fetcher, read, out, err):
     assignment = config.assignments.get(agent.name, "").strip()
     parsed = parse_model_spec(assignment)
-    if uses_selected_model(agent, config) or parsed is None:
+    if uses_selected_model(agent, config):
         print(
             'Turn off "use the model picked in opencode" and assign a model first.',
+            file=out,
+        )
+        return catalog
+    if parsed is None:
+        print(
+            "Assign a model first.",
             file=out,
         )
         return catalog

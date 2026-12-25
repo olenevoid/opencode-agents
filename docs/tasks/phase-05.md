@@ -138,7 +138,7 @@ vision — on
   ```
 
 - `2)` is the model picker as today. Choosing a model turns the switch off.
-- `3)` is the effort picker as today. With no assigned model in use it says: `Turn off "use the model picked in opencode" and assign a model first.`
+- `3)` is the effort picker as today. While the switch is on it says: `Turn off "use the model picked in opencode" and assign a model first.` With the switch off and no model assigned it says: `Assign a model first.`
 - `4)` flips the switch.
 - `5)`, `6)` and `0)` are today's toggle, per-repo disable and back. Enter also goes back.
 - Every change saves and deploys at once, prints `Applied.` and the deploy summary, as today.

@@ -238,7 +238,7 @@ vision — on
 - `model` reads "uses the model picked in opencode" while the switch is on. `effort` reads `-` unless an assigned model is in use.
 - A fixed-model agent shows its model and only `1)`, `5)`, `6)` and `0)`.
 - `2)` is the model picker as today. Choosing a model turns the switch off.
-- `3)` is the effort picker as today. With no assigned model in use it says: `Turn off "use the model picked in opencode" and assign a model first.`
+- `3)` is the effort picker as today. While the switch is on it says: `Turn off "use the model picked in opencode" and assign a model first.` With the switch off and no model assigned it says: `Assign a model first.`
 - `4)` flips the switch.
 - `5)`, `6)` and `0)` are today's toggle, per-repo disable and back. Enter also goes back.
 - Model picker: asks for a filter (Enter lists all), numbered and grouped by provider. It marks the current model and image-capable models. For a `needs: image` agent, image-capable models come first and unknown ones are marked. More than 30 matches asks for a narrower filter.
