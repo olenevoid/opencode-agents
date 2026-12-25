@@ -302,6 +302,12 @@ class PromptFileContractTests(unittest.TestCase):
         )
         for section in ("Project Info", "Standards", "Peak Hours", "Subagents", "Language"):
             self.assertIn("# " + section, body)
+        self.assertIn(
+            "Tell the worker the user ran `/update` and asked for this one write to `AGENTS.md`",
+            body,
+        )
+        self.assertIn("it is not project code", body)
+        self.assertIn("nothing is committed", body)
 
     def test_marker_count_rule_in_spec_and_readmes(self):
         expected = {
