@@ -15,6 +15,24 @@ permissions:
   - action: grep
     resource: "*"
     effect: allow
+  - action: read
+    resource: "*.env"
+    effect: deny
+  - action: read
+    resource: "*.env.*"
+    effect: deny
+  - action: grep
+    resource: "*.env"
+    effect: deny
+  - action: grep
+    resource: "*.env.*"
+    effect: deny
+  - action: read
+    resource: "*.env.example"
+    effect: allow
+  - action: grep
+    resource: "*.env.example"
+    effect: allow
   - action: skill
     resource: "*"
     effect: allow

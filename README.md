@@ -13,9 +13,9 @@ mind plans, craft builds, vision sees, doubt questions.
 
 ### Known limits
 
-- The agents read `.env` files without a prompt today, because their own `read *` allow rule overrides opencode's built-in ask.
+- `.env` and `.env.*` files are blocked for `read` and `grep` on every agent; `*.env.example` stays readable. `craft` may run any shell command, so it can still reach a blocked file that way.
 - The "read-only git" shell patterns in `mind` and `doubt` also admit git's `--output` option, so a shell write is possible through them.
-- Both are open decisions for the maintainer.
+- The git limit is an open decision for the maintainer.
 
 ## Quick start
 

@@ -131,6 +131,40 @@ class PromptFileContractTests(unittest.TestCase):
             ]
             self.assertEqual(wildcard_denies, [], name)
 
+    def _assert_env_rules(self, action):
+        for name in ("mind", "craft", "vision", "doubt"):
+            frontmatter, _ = parse_prompt(prompt_path(AGENTS_DIR, name))
+            permissions = frontmatter["permissions"]
+
+            def index_of(action_name, resource, effect):
+                matches = [
+                    index
+                    for index, permission in enumerate(permissions)
+                    if permission.get("action") == action_name
+                    and permission.get("resource") == resource
+                    and permission.get("effect") == effect
+                ]
+                self.assertEqual(
+                    len(matches), 1, (name, action_name, resource, effect)
+                )
+                return matches[0]
+
+            read_allow = index_of("read", "*", "allow")
+            grep_allow = index_of("grep", "*", "allow")
+            env_deny = index_of(action, "*.env", "deny")
+            env_any_deny = index_of(action, "*.env.*", "deny")
+            example_allow = index_of(action, "*.env.example", "allow")
+            for index in (env_deny, env_any_deny):
+                self.assertGreater(index, read_allow, (name, action))
+                self.assertGreater(index, grep_allow, (name, action))
+            self.assertGreater(example_allow, env_any_deny, (name, action))
+
+    def test_env_read_rules(self):
+        self._assert_env_rules("read")
+
+    def test_env_grep_rules(self):
+        self._assert_env_rules("grep")
+
     def test_subagent_allowlist(self):
         expected = {"craft", "doubt", "vision", "explore", "general"}
         frontmatter, _ = parse_prompt(prompt_path(AGENTS_DIR, "mind"))

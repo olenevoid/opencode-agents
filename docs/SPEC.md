@@ -51,6 +51,7 @@ Rules for all four files:
 - `external_directory` is denied for all four. V2 allows it by default.
 - `question` is denied for all four. V2 has the tool. Agents ask in plain text or not at all.
 - `craft`, `vision` and `doubt` deny `subagent`.
+- `read` and `grep` on `*.env` and `*.env.*` are denied on every agent; `*.env.example` is still allowed.
 - Permission style per D15.
 - `mind`'s `subagent` allowlist holds this repo's subagents plus built-in `explore` and `general`.
 - Built-in agents (`build`, `plan`, `general`) are outside this repo's control. They can spawn any subagent if the user asks. Known and accepted.
