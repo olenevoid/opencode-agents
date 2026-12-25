@@ -172,7 +172,7 @@ Mode picker:
 | `./agents.py enable <agent>` / `disable <agent>` | turn on or off everywhere |
 | `./agents.py deploy` | write enabled agents and commands to the opencode config dir |
 
-`--config-dir <dir>` works with any command (default `~/.config/opencode`). `set`, `mode`, `use-selected`, `enable` and `disable` only save. `deploy`, or a change in the UI, applies them; the UI saves and deploys at once, prints `Applied.` and then the deploy summary. `set`, `mode` and `use-selected` print the agent's row.
+`--config-dir <dir>` works with any command (default `~/.config/opencode`). `set`, `mode`, `use-selected`, `enable` and `disable` only save. `deploy`, or a change in the UI, applies them; the UI saves and deploys at once, prints `Applied.` and then the deploy summary; if the deploy fails, it prints `Saved, but not deployed.` instead. `set`, `mode` and `use-selected` print the agent's row.
 
 A deploy writes an agent when it is enabled and either its switch is on, it has a fixed model, or it has an assignment; a command is deployed only while its `agent:` is deployed. Agent rows use four values — `-> <model>`, `-> default`, `-> (no model)` and `-> off`; a deployed command row shows its agent's name. For example, with an assignment for `craft` and `vision` disabled:
 

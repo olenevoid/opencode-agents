@@ -3373,6 +3373,48 @@ class InteractiveLoopTests(unittest.TestCase):
             with open(agents_md, "r", encoding="utf-8", newline="") as handle:
                 self.assertIn("Disabled: hands", handle.read())
 
+    def test_scripted_session_with_malformed_manifest_reports_not_deployed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_agent(
+                tmp,
+                "craft",
+                "---\nmode: subagent\ndescription: craft\n"
+                "model: {{MODEL}}\n---\ncraft body\n",
+            )
+            self.setup_agent(tmp, "mind", "---\nmode: primary\n---\nmind body\n")
+            write_file(
+                os.path.join(tmp, "commands", "start.md"),
+                "---\nagent: mind\n---\nstart body\n",
+            )
+            write_file(os.path.join(tmp, "agents.example"), "# template\n")
+            write_file(
+                os.path.join(tmp, "agents.conf"),
+                "craft=opencode-go/deepseek-v4.1-flash#low\n",
+            )
+            config_dir = os.path.join(tmp, "config")
+            manifest = os.path.join(config_dir, ".opencode-agents.manifest")
+            write_file(manifest, "{}\n")
+            rc, out, err = self.run_ui(
+                tmp,
+                input_fn=self.scripted(["1", "1", "1", "0", "q"]),
+                config_dir=config_dir,
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertIn("Saved, but not deployed.", out)
+            self.assertNotIn("Applied.", out)
+            self.assertIn(
+                "Error: manifest {} is not a JSON list of paths".format(manifest),
+                err.splitlines(),
+            )
+            self.assertEqual(
+                self.read(tmp, "agents.conf"),
+                "craft=opencode-go/deepseek-v4.1-flash#low\ncraft.mode=primary\n",
+            )
+            self.assertFalse(
+                os.path.exists(os.path.join(config_dir, "agents", "craft.md"))
+            )
+            self.assertEqual(self.read(manifest), "{}\n")
+
     def test_scripted_session_applies_changes_and_deploys_without_opencode(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.setup_repo(tmp)

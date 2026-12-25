@@ -1557,6 +1557,18 @@ def _load_catalog(fetcher, root: str, err):
     return catalog
 
 
+def _apply_deploy(settings, out, err):
+    summary = io.StringIO()
+    rc = cmd_deploy(settings, out=summary, err=err)
+    if rc != 0:
+        print("Saved, but not deployed.", file=out)
+        return
+    print("Applied.", file=out)
+    text = summary.getvalue()
+    if text:
+        print(text, end="", file=out)
+
+
 def _apply_set(settings, agent_name, spec, catalog, out, err):
     # The picker already reported a stale catalog; avoid a second notice.
     current = Catalog(
@@ -1575,8 +1587,7 @@ def _apply_set(settings, agent_name, spec, catalog, out, err):
     )
     if rc != 0:
         return catalog
-    print("Applied.", file=out)
-    cmd_deploy(settings, out=out, err=err)
+    _apply_deploy(settings, out, err)
     return catalog
 
 
@@ -1672,8 +1683,7 @@ def _ui_toggle_everywhere(settings, agent, config, out, err):
     rc = command(settings, agent.name, out=io.StringIO(), err=err)
     if rc != 0:
         return
-    print("Applied.", file=out)
-    cmd_deploy(settings, out=out, err=err)
+    _apply_deploy(settings, out, err)
 
 
 def _confirm(read, prompt: str) -> bool:
@@ -1742,8 +1752,7 @@ def _ui_change_mode(settings, agent, config, read, out, err):
         rc = cmd_mode(settings, agent.name, value, out=io.StringIO(), err=err)
         if rc != 0:
             return
-        print("Applied.", file=out)
-        cmd_deploy(settings, out=out, err=err)
+        _apply_deploy(settings, out, err)
         return
 
 
@@ -1754,8 +1763,7 @@ def _ui_toggle_switch(settings, agent, config, out, err):
     )
     if rc != 0:
         return
-    print("Applied.", file=out)
-    cmd_deploy(settings, out=out, err=err)
+    _apply_deploy(settings, out, err)
 
 
 def _agent_menu(settings, agent_name, catalog, fetcher, read, out, err):

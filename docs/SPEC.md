@@ -243,7 +243,7 @@ vision — on
 - `5)`, `6)` and `0)` are today's toggle, per-repo disable and back. Enter also goes back.
 - Model picker: asks for a filter (Enter lists all), numbered and grouped by provider. It marks the current model and image-capable models. For a `needs: image` agent, image-capable models come first and unknown ones are marked. More than 30 matches asks for a narrower filter.
 - Effort picker: `provider default`, then exactly the chosen model's variants in catalog order. Marks the current one.
-- Every change is saved and deployed at once, followed by "Applied." and the deploy summary.
+- Every change is saved and deployed at once, followed by "Applied." and the deploy summary. If the deploy fails, it prints "Saved, but not deployed." instead.
 - `0) back` is the last line of every screen and picker.
 - Turn off everywhere: the global toggle.
 - Disable in one repo: asks for a repo path and shows the snippet. On confirmation it adds the name to the `Disabled:` line of that repo's `AGENTS.md` `# Subagents` section. It creates the section if missing, and the file only after asking. It then prints the hard per-repo snippet below.
