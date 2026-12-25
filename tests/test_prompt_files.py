@@ -455,14 +455,14 @@ class PromptFileContractTests(unittest.TestCase):
                 "the whole file is not sent",
             ),
             os.path.join(REPO_ROOT, "README.md"): (
-                "only the block between the markers",
-                "worker makes the edit between the markers",
-                "the full content",
+                "writes `AGENTS.md` itself",
+                "shows its `git diff`",
+                "Comment markers in `AGENTS.md` give no warning",
             ),
             os.path.join(REPO_ROOT, "README.ru.md"): (
-                "только блок между маркерами",
-                "сам заменяет текст между маркерами",
-                "полное содержимое",
+                "сам пишет `AGENTS.md`",
+                "показывает его `git diff`",
+                "Маркеры-комментарии в `AGENTS.md` не дают предупреждений",
             ),
         }
         for path, phrases in expected.items():
