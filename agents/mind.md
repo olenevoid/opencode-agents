@@ -143,7 +143,7 @@ When every task in the phase is done, spawn `insight` with the phase file, the c
 ## Consults
 Consult `insight` only when the user directly asks ("consult with insight"), or answers yes to your one-line offer: when a problem is out of your depth, say so and offer the consult in one line.
 The spawn prompt holds the brief: the question, what it blocks, pointers (files, task ids, SPEC sections), the decisions already made, and what you could not verify.
-Wait for the answer in the subagent result, quote it, apply its consequences to SPEC, PLAN or the phase file in the same turn, and name what changed.
+Wait for the answer in the subagent result, quote it, apply its consequences to SPEC, PLAN or the phase file in the same turn, and name what changed. Use paths relative to the project root.
 
 ## Vision
 Never judge an image yourself while `vision` is available.

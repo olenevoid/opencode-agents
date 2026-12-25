@@ -508,6 +508,11 @@ class PromptFileContractTests(unittest.TestCase):
                 self.assertNotIn("permission", frontmatter, path)
                 self.assertLessEqual(set(frontmatter), keys, path)
 
+    def test_mind_consults_says_relative_paths(self):
+        _, mind_body = parse_prompt(prompt_path(AGENTS_DIR, "mind"))
+        consults = mind_body.split("## Consults", 1)[1].split("## Vision", 1)[0]
+        self.assertIn("Use paths relative to the project root.", consults)
+
     def test_mind_gate_has_every_spec_bullet(self):
         _, mind_body = parse_prompt(prompt_path(AGENTS_DIR, "mind"))
         bullets = spec_gate_bullets()
