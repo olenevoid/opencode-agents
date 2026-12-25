@@ -737,17 +737,20 @@ class DeploySettingsTests(unittest.TestCase):
         write_file(os.path.join(tmp, "agents.conf"), conf)
         config_dir = os.path.join(tmp, "config")
         out, err = io.StringIO(), io.StringIO()
-        rc = agents.cmd_deploy(
-            agents.Settings(
-                root=tmp, config_dir=config_dir, config_dir_explicit=True
-            ),
-            opencode="/fake/opencode",
-            runner=lambda cmd: (_ for _ in ()).throw(
-                AssertionError("opencode must not run")
-            ),
-            out=out,
-            err=err,
-        )
+        with mock.patch(
+            "subprocess.run", side_effect=AssertionError("opencode must not run")
+        ):
+            rc = agents.cmd_deploy(
+                agents.Settings(
+                    root=tmp, config_dir=config_dir, config_dir_explicit=True
+                ),
+                opencode="/fake/opencode",
+                runner=lambda cmd: (_ for _ in ()).throw(
+                    AssertionError("opencode must not run")
+                ),
+                out=out,
+                err=err,
+            )
         return rc, out.getvalue(), err.getvalue(), config_dir
 
     def read(self, *parts):
@@ -1004,6 +1007,141 @@ class DeploySettingsTests(unittest.TestCase):
             self.assertEqual(
                 self.read(config_dir, "agents", "b.md"),
                 "---\r\nmodel: p/b\r\nmode: primary\r\n---\r\nbody\r\n",
+            )
+
+    def test_deploy_inserts_missing_mode_and_model_in_crlf_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_file(
+                os.path.join(tmp, "agents", "both.md"),
+                "---\r\ndescription: both inserted\r\n---\r\nbody\r\n",
+            )
+            rc, out, err, config_dir = self.deploy(
+                tmp,
+                "both=p/both#high\n"
+                "both.mode=subagent\n"
+                "both.use_selected_model=false\n",
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(err, "")
+            written = self.read(config_dir, "agents", "both.md")
+            self.assertEqual(
+                written,
+                "---\r\nmode: subagent\r\nmodel: p/both#high\r\n"
+                "description: both inserted\r\n---\r\nbody\r\n",
+            )
+            self.assertNotIn("\n", written.replace("\r\n", ""))
+            self.assertEqual(out.splitlines(), ["both -> p/both#high"])
+            self.assertEqual(
+                agents.load_manifest(config_dir), ["agents/both.md"]
+            )
+
+    def test_deploy_removes_model_line_from_crlf_file_and_keeps_body(self):
+        body = "body line\r\nsecond line\r\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            write_file(
+                os.path.join(tmp, "agents", "vision.md"),
+                "---\r\nmode: all\r\n"
+                "model: {{MODEL}}  # needs: image\r\n---\r\n" + body,
+            )
+            rc, out, err, config_dir = self.deploy(
+                tmp, "vision.use_selected_model=true\n"
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(err, "")
+            written = self.read(config_dir, "agents", "vision.md")
+            self.assertEqual(written, "---\r\nmode: all\r\n---\r\n" + body)
+            self.assertNotIn("model:", written)
+            self.assertNotIn("{{MODEL}}", written)
+            self.assertNotIn("\n", written.replace("\r\n", ""))
+            self.assertTrue(written.endswith(body))
+            self.assertEqual(out.splitlines(), ["vision -> default"])
+            self.assertEqual(
+                agents.load_manifest(config_dir), ["agents/vision.md"]
+            )
+
+    def test_deploy_rendered_files_have_no_placeholder_or_needs_comment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_file(
+                os.path.join(tmp, "agents", "fixed.md"),
+                "---\nmode: subagent\nmodel: p/fixed#high\n---\nfixed body\n",
+            )
+            write_file(
+                os.path.join(tmp, "agents", "placeholder_on.md"),
+                "---\nmode: subagent\n"
+                "model: {{MODEL}}  # needs: image\n---\nplaceholder on body\n",
+            )
+            write_file(
+                os.path.join(tmp, "agents", "placeholder_off.md"),
+                "---\nmode: subagent\n"
+                "model: {{MODEL}}  # needs: image\n---\nplaceholder off body\n",
+            )
+            write_file(
+                os.path.join(tmp, "agents", "placeholder_empty.md"),
+                "---\nmode: subagent\nmodel: {{MODEL}}\n---\nplaceholder empty body\n",
+            )
+            write_file(
+                os.path.join(tmp, "agents", "noline_on.md"),
+                "---\nmode: primary\n---\nnoline on body\n",
+            )
+            write_file(
+                os.path.join(tmp, "agents", "noline_off.md"),
+                "---\nmode: primary\n---\nnoline off body\n",
+            )
+            write_file(
+                os.path.join(tmp, "agents", "noline_empty.md"),
+                "---\nmode: primary\n---\nnoline empty body\n",
+            )
+            rc, out, err, config_dir = self.deploy(
+                tmp,
+                "fixed.mode=all\n"
+                "fixed.use_selected_model=true\n"
+                "placeholder_on.use_selected_model=true\n"
+                "placeholder_on=p/ignored\n"
+                "placeholder_off=p/off#low\n"
+                "placeholder_off.use_selected_model=false\n"
+                "placeholder_empty.use_selected_model=false\n"
+                "noline_off=p/noline\n"
+                "noline_off.use_selected_model=false\n"
+                "noline_empty.use_selected_model=false\n",
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(err, "")
+            deployed = sorted(os.listdir(os.path.join(config_dir, "agents")))
+            self.assertEqual(
+                deployed,
+                [
+                    "fixed.md",
+                    "noline_off.md",
+                    "noline_on.md",
+                    "placeholder_off.md",
+                    "placeholder_on.md",
+                ],
+            )
+            for name in deployed:
+                rendered = self.read(config_dir, "agents", name)
+                self.assertNotIn("{{MODEL}}", rendered, name)
+                self.assertNotIn("# needs:", rendered, name)
+            self.assertEqual(
+                out.splitlines(),
+                [
+                    "fixed -> p/fixed#high",
+                    "noline_empty -> (no model)",
+                    "noline_off -> p/noline",
+                    "noline_on -> default",
+                    "placeholder_empty -> (no model)",
+                    "placeholder_off -> p/off#low",
+                    "placeholder_on -> default",
+                ],
+            )
+            self.assertEqual(
+                agents.load_manifest(config_dir),
+                [
+                    "agents/fixed.md",
+                    "agents/noline_off.md",
+                    "agents/noline_on.md",
+                    "agents/placeholder_off.md",
+                    "agents/placeholder_on.md",
+                ],
             )
 
     def test_deploy_warns_for_invalid_settings_and_uses_defaults(self):
@@ -3218,6 +3356,118 @@ class InteractiveLoopTests(unittest.TestCase):
             # The screen now shows the switch on and the selected-model text.
             self.assertIn("  4) use the model picked in opencode: on", out)
             self.assertIn("  model    uses the model picked in opencode", out)
+
+    def test_scripted_switch_off_removes_agent_and_commands_then_restores(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_agent(tmp, "mind", "---\nmode: all\n---\nmind body\n")
+            write_file(
+                os.path.join(tmp, "commands", "start.md"),
+                "---\nagent: mind\n---\nstart body\n",
+            )
+            write_file(
+                os.path.join(tmp, "commands", "update.md"),
+                "---\nagent: mind\n---\nupdate body\n",
+            )
+            write_file(os.path.join(tmp, "agents.example"), "# template\n")
+            write_file(
+                os.path.join(tmp, "agents.conf"),
+                "mind.use_selected_model=true\n",
+            )
+            config_dir = os.path.join(tmp, "config")
+
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch(
+                "subprocess.run", side_effect=AssertionError("opencode must not run")
+            ):
+                rc = agents.cmd_deploy(
+                    agents.Settings(
+                        root=tmp, config_dir=config_dir, config_dir_explicit=True
+                    ),
+                    opencode="/fake/opencode",
+                    runner=lambda cmd: (_ for _ in ()).throw(
+                        AssertionError("opencode must not run")
+                    ),
+                    out=out,
+                    err=err,
+                )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertEqual(err.getvalue(), "")
+            self.assertEqual(
+                out.getvalue().splitlines(),
+                ["mind -> default", "start -> mind", "update -> mind"],
+            )
+            expected_manifest = [
+                "agents/mind.md",
+                "commands/start.md",
+                "commands/update.md",
+            ]
+            for relative in expected_manifest:
+                self.assertTrue(
+                    os.path.isfile(os.path.join(config_dir, relative)), relative
+                )
+            self.assertEqual(agents.load_manifest(config_dir), expected_manifest)
+
+            snapshots = []
+
+            def snapshot(prompt):
+                snapshots.append(
+                    (
+                        os.path.isfile(os.path.join(config_dir, "agents", "mind.md")),
+                        os.path.isfile(
+                            os.path.join(config_dir, "commands", "start.md")
+                        ),
+                        os.path.isfile(
+                            os.path.join(config_dir, "commands", "update.md")
+                        ),
+                        agents.load_manifest(config_dir),
+                        self.read(tmp, "agents.conf"),
+                    )
+                )
+
+            rc, out, err = self.run_ui(
+                tmp,
+                input_fn=self.scripted(
+                    ["1", "4", "4", "0", "q"], before_prompt=snapshot
+                ),
+                config_dir=config_dir,
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(err, "")
+            deployed = (
+                True,
+                True,
+                True,
+                expected_manifest,
+                "mind.use_selected_model=true\n",
+            )
+            removed = (
+                False,
+                False,
+                False,
+                [],
+                "mind.use_selected_model=false\n",
+            )
+            self.assertEqual(
+                snapshots, [deployed, deployed, removed, deployed, deployed]
+            )
+            blocks = out.split("Applied.\n")
+            self.assertEqual(len(blocks), 3)
+            self.assertTrue(
+                blocks[1].startswith(
+                    "mind -> (no model)\nstart -> off\nupdate -> off\n"
+                ),
+                blocks[1],
+            )
+            self.assertTrue(
+                blocks[2].startswith(
+                    "mind -> default\nstart -> mind\nupdate -> mind\n"
+                ),
+                blocks[2],
+            )
+            # The agent screen after the switch-off deploy shows no model.
+            self.assertIn("  model    (no model)\n", blocks[1])
+            # After the second 4) the screen shows the selected model again.
+            self.assertIn("  model    uses the model picked in opencode\n", blocks[2])
 
     def test_scripted_choosing_model_turns_switch_off_and_writes_false(self):
         with tempfile.TemporaryDirectory() as tmp:
