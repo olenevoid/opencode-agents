@@ -1,6 +1,6 @@
 # Plan
 
-Status: phases 1 to 5 are implemented and reviewed. Nothing is pushed. The user deploys by hand, see "After the last task".
+Status: phases 1 to 6 are implemented. Phase 6 has open fixes in `docs/tasks/phase-06-fixes.md`. Nothing is pushed. The user deploys by hand, see "After the last task".
 
 | Phase | Tasks | File | Done |
 |---|---|---|---|
@@ -24,7 +24,7 @@ Spec: `docs/SPEC.md`. Verified facts: `docs/v2-facts.md`.
 
 ## Names
 
-The final set is `mind`, `craft`, `vision`, `doubt`. During the run, the worker kept its old name `hands` through phases 1 and 2, because that was the name of the deployed agent and of `agents/hands.md`. It was renamed in task 3.3.
+The final set is `mind`, `craft`, `vision`, `insight`. During the run, the worker kept its old name `hands` through phases 1 and 2, because that was the name of the deployed agent and of `agents/hands.md`. It was renamed in task 3.3; `doubt` was renamed to `insight` in task 6.1.
 
 ## Ground rules of the run
 
@@ -44,14 +44,15 @@ These rules bound every worker during the upgrade. They are kept as a record.
 
 - **The `.env` prompt.** Decided: `read` and `grep` on `*.env` and `*.env.*` were denied for every agent in F9, keeping `*.env.example` allowed. This closed the open question described in `docs/v2-facts.md` item 12 (an agent's own `read * allow` had overridden opencode's built-in ask).
 - **License.** The repo will be public and has no license file. Waiting for the user's choice.
-- **Git through the shell can write.** `mind` and `doubt` allow `git diff *`, `git log *` and `git show *` as "read-only git". Those patterns also admit git's `--output=<file>` option, so a shell write is possible through them (`agents/doubt.md`, found in the review of task 3.2). No pattern can separate the two. Options: accept it, or allow only the bare commands without arguments and have reviewers ask for diffs another way. Mind recommends accepting it and saying so in the README.
+- **Git through the shell can write.** `mind` and `insight` allow `git diff *`, `git log *` and `git show *` as "read-only git". Those patterns also admit git's `--output=<file>` option, so a shell write is possible through them (`agents/insight.md`, found in the review of task 3.2). No pattern can separate the two. Options: accept it, or allow only the bare commands without arguments and have reviewers ask for diffs another way. Mind recommends accepting it and saying so in the README.
 
 ## After the last task
 
 The user deploys for real:
 
-1. Run `./agents.py`, assign models to `vision` and `doubt`, and check the screens. `craft` already carries the model the old tool had. Each deploy reloads opencode, so a new session sees the new agents after the reload; an open session was not tested and should be reopened.
+1. Run `./agents.py`, assign models to `craft`, `vision`, `insight` (the strong model, high or max effort) and `mind` (the cheap model), and check the screens. Remove any stale `doubt=` line in `agents.conf`; it is an ignored unknown key until then. Each deploy reloads opencode, so a new session sees the new agents after the reload; an open session was not tested and should be reopened.
 2. Delete `~/.config/opencode/agents/hands.md`. The old tool deployed it, so the new tool never removes it. It was still present on 2026-12-25, during phase 5.
 3. After phase 5: no new setting is required. The defaults keep today's behavior, with three changes that apply on the next deploy: `vision` is a worker with `craft`'s permissions and mode `all`; `/update` is deployed next to `/start`; the agents follow the `# Language` section of a project's `AGENTS.md` and write English without it.
 4. Existing projects get the marked `# Workflow` block by running `/update` once.
 5. Open checks from the phase 5 review (`docs/reviews/phase-05.md`): whether the TUI agent picker lists a `subagent`-only `mind`; whether a subagent without a model line inherits its parent's model or the session default (the SPEC and READMEs state the former); the "yes" path for peak hours and a non-English language answer, as produced by a model.
+6. After phase 6: `insight` takes a model (`./agents.py set insight <model>#high`), `mind` a cheap one; `/update` in existing projects asks whether to move files from `docs/tasks/` to `docs/phases/` (default no); the old `doubt=` key is ignored and can be deleted. Phase 6's open fixes are listed in `docs/tasks/phase-06-fixes.md`.
