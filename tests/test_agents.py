@@ -646,17 +646,29 @@ class SettingsWarningTests(unittest.TestCase):
         err = io.StringIO()
         warnings = agents.warn_mode_setting(mind, "subagent", err)
         expected = (
-            "Warning: mind owns /start and /update. As a subagent-only agent it "
-            "cannot be selected, so those commands stop working; use primary or all."
+            "Warning: mind is subagent only. /start and /update switch the "
+            "session to mind; check that this still works in your opencode."
         )
         self.assertEqual(warnings, [expected])
         self.assertEqual(err.getvalue(), expected + "\n")
 
         err = io.StringIO()
-        self.assertEqual(agents.warn_mode_setting(mind, "primary", err), [])
+        primary_mind = (
+            "Warning: mind is main-agent only: other agents can no longer spawn it."
+        )
+        self.assertEqual(agents.warn_mode_setting(mind, "primary", err), [primary_mind])
         self.assertEqual(agents.warn_mode_setting(mind, "all", err), [])
         self.assertEqual(agents.warn_mode_setting(craft, "subagent", err), [])
-        self.assertEqual(err.getvalue(), "")
+        self.assertEqual(err.getvalue(), primary_mind + "\n")
+
+        err = io.StringIO()
+        primary_craft = (
+            "Warning: craft is main-agent only: other agents can no longer spawn it."
+        )
+        self.assertEqual(
+            agents.warn_mode_setting(craft, "primary", err), [primary_craft]
+        )
+        self.assertEqual(err.getvalue(), primary_craft + "\n")
 
     def test_needs_image_switch_on_warning_exact(self):
         vision = self.make_agents()["vision"]
@@ -1226,13 +1238,29 @@ class CliTests(unittest.TestCase):
             self.assertTrue(by_name["vision"].endswith("needs image"), by_name["vision"])
             self.assertNotIn("needs image", by_name["craft"])
 
-            # UI rows keep their sample format, without the suffix.
+            # The main screen shows the same suffix while the switch is off.
             ui_agents = agents.discover_agents(os.path.join(tmp, "agents"))
             config = agents.load_config(
                 os.path.join(tmp, "agents.conf"), [a.name for a in ui_agents]
             )
             screen = "\n".join(agents.render_main_screen(ui_agents, config, None))
+            self.assertIn("needs image", screen)
+
+            # With the switch on, neither list nor the screen shows the suffix.
+            write_file(
+                os.path.join(tmp, "agents.conf"),
+                "craft=opencode-go/deepseek-v4.1-flash\n"
+                "vision=opencode-go/deepseek-v4.1-flash\n"
+                "vision.use_selected_model=true\n",
+            )
+            config = agents.load_config(
+                os.path.join(tmp, "agents.conf"), [a.name for a in ui_agents]
+            )
+            screen = "\n".join(agents.render_main_screen(ui_agents, config, None))
             self.assertNotIn("needs image", screen)
+            out = io.StringIO()
+            agents.cmd_list(agents.Settings(root=tmp), out=out, err=io.StringIO())
+            self.assertNotIn("needs image", out.getvalue())
 
     def test_list_uses_example_when_config_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1458,21 +1486,82 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(out.getvalue(), "")
             self.assertFalse(os.path.exists(os.path.join(tmp, "agents.conf")))
 
-    def test_set_non_assignable_agent_refused(self):
+    def test_set_fixed_model_agent_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.setup_repo(tmp)
+            write_file(
+                os.path.join(tmp, "agents", "fixed.md"),
+                "---\nmode: subagent\nmodel: p/fixed#high\n---\n",
+            )
             out, err = io.StringIO(), io.StringIO()
             rc = agents.cmd_set(
                 agents.Settings(root=tmp),
-                "mind",
+                "fixed",
                 "p/model",
                 fetch=lambda root: self.make_catalog(),
                 out=out,
                 err=err,
             )
             self.assertEqual(rc, 1)
+            self.assertIn("fixed model", err.getvalue())
             self.assertIn("not assignable", err.getvalue())
             self.assertEqual(out.getvalue(), "")
+            self.assertFalse(os.path.exists(os.path.join(tmp, "agents.conf")))
+
+    def test_set_on_agent_without_model_line_assigns_and_turns_switch_off(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_set(
+                agents.Settings(root=tmp),
+                "mind",
+                "p/model#low",
+                fetch=lambda root: self.make_catalog(),
+                out=out,
+                err=err,
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertEqual(err.getvalue(), "")
+            self.assertIn("mind=p/model#low\n", self.read_conf(tmp))
+            self.assertIn("mind.use_selected_model=false\n", self.read_conf(tmp))
+            self.assertIn("p/model", out.getvalue())
+            self.assertIn("effort: low", out.getvalue())
+
+    def test_set_turns_switch_off_when_it_was_on(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(
+                tmp, "craft=p/old#low\ncraft.use_selected_model=true\n"
+            )
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_set(
+                agents.Settings(root=tmp),
+                "craft",
+                "p/model#high",
+                fetch=lambda root: self.make_catalog(),
+                out=out,
+                err=err,
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertIn(
+                "craft=p/model#high\ncraft.use_selected_model=false\n",
+                self.read_conf(tmp),
+            )
+            self.assertIn("p/model", out.getvalue())
+
+    def test_set_leaves_switch_unset_when_it_was_off(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "craft=p/old#low\n")
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_set(
+                agents.Settings(root=tmp),
+                "craft",
+                "p/model#high",
+                fetch=lambda root: self.make_catalog(),
+                out=out,
+                err=err,
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertEqual(self.read_conf(tmp), "craft=p/model#high\n")
 
     def test_set_malformed_model_spec_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1641,6 +1730,217 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertIn("stale", err.getvalue())
 
+    def test_mode_saves_setting_prints_row_and_primary_warning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "craft=p/model#low\n")
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_mode(
+                agents.Settings(root=tmp), "craft", "primary", out=out, err=err
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertEqual(
+                self.read_conf(tmp), "craft=p/model#low\ncraft.mode=primary\n"
+            )
+            self.assertIn("craft", out.getvalue())
+            self.assertIn("primary", out.getvalue())
+            self.assertIn("p/model", out.getvalue())
+            self.assertEqual(
+                err.getvalue().splitlines(),
+                [
+                    "Warning: craft is main-agent only: other agents can no longer spawn it."
+                ],
+            )
+
+            list_out = io.StringIO()
+            agents.cmd_list(agents.Settings(root=tmp), out=list_out, err=io.StringIO())
+            craft_row = [
+                line
+                for line in list_out.getvalue().splitlines()
+                if line.startswith("craft")
+            ][0]
+            self.assertEqual(out.getvalue().strip(), craft_row)
+
+    def test_mode_all_and_subagent_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "craft=p/model\n")
+            for mode_value in ["subagent", "all", "primary"]:
+                with self.subTest(mode_value=mode_value):
+                    out, err = io.StringIO(), io.StringIO()
+                    rc = agents.cmd_mode(
+                        agents.Settings(root=tmp),
+                        "craft",
+                        mode_value,
+                        out=out,
+                        err=err,
+                    )
+                    self.assertEqual(rc, 0, err.getvalue())
+                    self.assertIn("craft.mode=" + mode_value + "\n", self.read_conf(tmp))
+                    self.assertIn(mode_value, out.getvalue())
+                    if mode_value == "primary":
+                        self.assertIn("main-agent only", err.getvalue())
+                    else:
+                        self.assertEqual(err.getvalue(), "")
+
+    def test_mode_mind_subagent_warns_with_new_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "mind.mode=all\n")
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_mode(
+                agents.Settings(root=tmp), "mind", "subagent", out=out, err=err
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertEqual(
+                err.getvalue().splitlines(),
+                [
+                    "Warning: mind is subagent only. /start and /update switch the "
+                    "session to mind; check that this still works in your opencode."
+                ],
+            )
+            self.assertIn("mind.mode=subagent\n", self.read_conf(tmp))
+            self.assertIn("subagent", out.getvalue())
+
+            # mind as primary prints the general primary warning only.
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_mode(
+                agents.Settings(root=tmp), "mind", "primary", out=out, err=err
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertEqual(
+                err.getvalue().splitlines(),
+                [
+                    "Warning: mind is main-agent only: other agents can no longer spawn it."
+                ],
+            )
+
+    def test_mode_unknown_agent_and_invalid_value_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_mode(
+                agents.Settings(root=tmp), "ghost", "all", out=out, err=err
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("unknown agent", err.getvalue())
+            self.assertEqual(out.getvalue(), "")
+            self.assertFalse(os.path.exists(os.path.join(tmp, "agents.conf")))
+
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_mode(
+                agents.Settings(root=tmp), "craft", "boss", out=out, err=err
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("'boss' is not a mode", err.getvalue())
+            self.assertIn("primary, subagent or all", err.getvalue())
+            self.assertEqual(out.getvalue(), "")
+            self.assertFalse(os.path.exists(os.path.join(tmp, "agents.conf")))
+
+    def test_use_selected_maps_values_and_saves_true_or_false(self):
+        cases = [
+            ("on", "true"),
+            ("true", "true"),
+            ("off", "false"),
+            ("false", "false"),
+        ]
+        for given, saved in cases:
+            with self.subTest(given=given), tempfile.TemporaryDirectory() as tmp:
+                self.setup_repo(tmp, "craft=p/model\n")
+                out, err = io.StringIO(), io.StringIO()
+                rc = agents.cmd_use_selected(
+                    agents.Settings(root=tmp), "craft", given, out=out, err=err
+                )
+                self.assertEqual(rc, 0, err.getvalue())
+                self.assertEqual(err.getvalue(), "")
+                self.assertEqual(
+                    self.read_conf(tmp),
+                    "craft=p/model\ncraft.use_selected_model={}\n".format(saved),
+                )
+                if saved == "true":
+                    self.assertIn("uses the model picked in opencode", out.getvalue())
+                    self.assertIn("effort: -", out.getvalue())
+                else:
+                    self.assertIn("p/model", out.getvalue())
+                    self.assertIn("effort: default", out.getvalue())
+
+    def test_use_selected_vision_on_warns_and_off_is_silent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_use_selected(
+                agents.Settings(root=tmp), "vision", "on", out=out, err=err
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertEqual(
+                err.getvalue().splitlines(),
+                [
+                    "Warning: vision needs image input; the model picked in opencode is not checked."
+                ],
+            )
+            self.assertIn("vision.use_selected_model=true\n", self.read_conf(tmp))
+            self.assertIn("uses the model picked in opencode", out.getvalue())
+            self.assertNotIn("needs image", out.getvalue())
+
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_use_selected(
+                agents.Settings(root=tmp), "vision", "off", out=out, err=err
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertEqual(err.getvalue(), "")
+            self.assertIn("vision.use_selected_model=false\n", self.read_conf(tmp))
+            self.assertIn("(no model)", out.getvalue())
+            self.assertTrue(out.getvalue().strip().endswith("needs image"))
+
+    def test_use_selected_on_hides_invalid_assignment_and_off_reveals_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp, "craft=opencode-go/no-such#low\n")
+            agents.save_cache(tmp, fixture_payload(), 100.0)
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_use_selected(
+                agents.Settings(root=tmp), "craft", "on", out=out, err=err
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertEqual(err.getvalue(), "")
+            self.assertIn("craft.use_selected_model=true\n", self.read_conf(tmp))
+
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_use_selected(
+                agents.Settings(root=tmp), "craft", "off", out=out, err=err
+            )
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertIn(
+                "is not a valid model assignment: model 'opencode-go/no-such' is not in the cached catalog.",
+                err.getvalue(),
+            )
+
+    def test_use_selected_refusals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_repo(tmp)
+            write_file(
+                os.path.join(tmp, "agents", "fixed.md"),
+                "---\nmode: subagent\nmodel: p/fixed#high\n---\n",
+            )
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_use_selected(
+                agents.Settings(root=tmp), "fixed", "on", out=out, err=err
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("fixed model", err.getvalue())
+            self.assertEqual(out.getvalue(), "")
+
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_use_selected(
+                agents.Settings(root=tmp), "ghost", "on", out=out, err=err
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("unknown agent", err.getvalue())
+
+            out, err = io.StringIO(), io.StringIO()
+            rc = agents.cmd_use_selected(
+                agents.Settings(root=tmp), "craft", "maybe", out=out, err=err
+            )
+            self.assertEqual(rc, 1)
+            self.assertIn("'maybe' is not on, off, true or false", err.getvalue())
+            self.assertFalse(os.path.exists(os.path.join(tmp, "agents.conf")))
+
     def test_disable_adds_agent_to_disabled_line(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.setup_repo(tmp, "craft=p/model\ndisabled=vision\n")
@@ -1716,6 +2016,10 @@ class CommandTests(unittest.TestCase):
         cases = [
             (["set"], "agent"),
             (["set", "craft"], "model"),
+            (["mode"], "agent"),
+            (["mode", "craft"], "mode"),
+            (["use-selected"], "agent"),
+            (["use-selected", "craft"], "value"),
             (["enable"], "agent"),
             (["disable"], "agent"),
         ]
@@ -1738,6 +2042,30 @@ class CommandTests(unittest.TestCase):
         third = parser.parse_args(["enable", "doubt"])
         self.assertEqual(third.command, "enable")
         self.assertEqual(third.agent, "doubt")
+        fourth = parser.parse_args(["mode", "craft", "all", "--config-dir", "/z"])
+        self.assertEqual(fourth.config_dir, "/z")
+        self.assertEqual(
+            (fourth.command, fourth.agent, fourth.mode), ("mode", "craft", "all")
+        )
+        fifth = parser.parse_args(["--config-dir", "/w", "use-selected", "mind", "on"])
+        self.assertEqual(fifth.config_dir, "/w")
+        self.assertEqual(
+            (fifth.command, fifth.agent, fifth.value),
+            ("use-selected", "mind", "on"),
+        )
+
+    def test_help_lists_mode_and_use_selected_and_names_mode_model_effort(self):
+        proc = subprocess.run(
+            [sys.executable, os.path.join(REPO_ROOT, "agents.py"), "--help"],
+            cwd=REPO_ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("mode", proc.stdout)
+        self.assertIn("use-selected", proc.stdout)
+        self.assertIn("Configure mode, model and effort", proc.stdout)
 
 
 class DeployTests(unittest.TestCase):
@@ -2119,8 +2447,15 @@ class InteractiveHelperTests(unittest.TestCase):
     def test_main_screen_rows_and_refresh_summary(self):
         catalog = agents.parse_catalog(fixture_payload())
         catalog.fetched_at = 1000.0
-        hands = agents.Agent(name="hands", model_shape="placeholder", needs_image=False)
-        mind = agents.Agent(name="mind", model_shape="none", needs_image=False)
+        hands = agents.Agent(
+            name="hands",
+            model_shape="placeholder",
+            needs_image=False,
+            mode="subagent",
+        )
+        mind = agents.Agent(
+            name="mind", model_shape="none", needs_image=False, mode="primary"
+        )
         config = agents.Config(
             assignments={"hands": "opencode-go/deepseek-v4.1-flash#low", "mind": ""}
         )
@@ -2129,6 +2464,8 @@ class InteractiveHelperTests(unittest.TestCase):
         self.assertEqual(lines[0], "OpenCode agents — agent settings")
         self.assertIn("1) hands", text)
         self.assertIn("2) mind", text)
+        self.assertIn("subagent", lines[2])
+        self.assertIn("primary", lines[3])
         self.assertIn("opencode-go/deepseek-v4.1-flash", text)
         self.assertIn("effort: low", text)
         self.assertIn("uses the model picked in opencode", text)
@@ -2141,35 +2478,117 @@ class InteractiveHelperTests(unittest.TestCase):
             agents.format_catalog_summary(None), "models unavailable"
         )
 
-    def test_agent_screen_shows_model_and_effort_and_hides_pickers_when_not_assignable(self):
-        hands = agents.Agent(name="hands", model_shape="placeholder", needs_image=False)
+    def test_agent_screen_matches_design_for_managed_agents(self):
+        hands = agents.Agent(
+            name="hands", model_shape="placeholder", mode="subagent"
+        )
         config = agents.Config(assignments={"hands": "p/model#high"})
-        assignable_lines = agents.render_agent_screen(hands, config)
-        self.assertEqual(assignable_lines[0], "hands — on")
-        self.assertIn("  model    p/model", assignable_lines)
-        self.assertIn("  effort   high", assignable_lines)
-        self.assertIn("  1) change model", assignable_lines)
-        self.assertIn("  2) change effort", assignable_lines)
-        self.assertIn("  3) turn off everywhere", assignable_lines)
-        self.assertIn("  4) disable in one repo", assignable_lines)
-        self.assertEqual(assignable_lines[-1], "  0) back")
+        lines = agents.render_agent_screen(hands, config)
+        self.assertEqual(
+            lines,
+            [
+                "hands — on",
+                "  mode     subagent",
+                "  model    p/model",
+                "  effort   high",
+                "",
+                "  1) change mode",
+                "  2) change model",
+                "  3) change effort",
+                "  4) use the model picked in opencode: off",
+                "  5) turn off everywhere",
+                "  6) disable in one repo",
+                "  0) back",
+            ],
+        )
 
-        vision = agents.Agent(name="vision", model_shape="placeholder", needs_image=True)
-        empty_lines = agents.render_agent_screen(vision, agents.Config())
-        self.assertIn("  model    (none)", empty_lines)
-        self.assertIn("  effort   –", empty_lines)
+        vision = agents.Agent(
+            name="vision", model_shape="placeholder", needs_image=True
+        )
+        self.assertEqual(
+            agents.render_agent_screen(vision, agents.Config()),
+            [
+                "vision — on",
+                "  mode     -",
+                "  model    (no model)",
+                "  effort   -",
+                "",
+                "  1) change mode",
+                "  2) change model",
+                "  3) change effort",
+                "  4) use the model picked in opencode: off",
+                "  5) turn off everywhere",
+                "  6) disable in one repo",
+                "  0) back",
+            ],
+        )
 
-        mind = agents.Agent(name="mind", model_shape="none", needs_image=False)
+        mind = agents.Agent(name="mind", model_shape="none", mode="primary")
         off_config = agents.Config(disabled=["mind"])
         mind_lines = agents.render_agent_screen(mind, off_config)
         self.assertEqual(mind_lines[0], "mind — off")
+        self.assertIn("  mode     primary", mind_lines)
         self.assertIn("  model    uses the model picked in opencode", mind_lines)
-        self.assertIn("  effort   –", mind_lines)
-        self.assertNotIn("  1) change model", mind_lines)
-        self.assertNotIn("  2) change effort", mind_lines)
-        self.assertIn("  3) turn on everywhere", mind_lines)
-        self.assertIn("  4) disable in one repo", mind_lines)
+        self.assertIn("  effort   -", mind_lines)
+        self.assertIn("  4) use the model picked in opencode: on", mind_lines)
+        self.assertIn("  5) turn on everywhere", mind_lines)
         self.assertEqual(mind_lines[-1], "  0) back")
+
+    def test_agent_screen_for_fixed_model_has_only_mode_toggle_and_back(self):
+        fixed = agents.Agent(
+            name="fixed",
+            model_shape="fixed",
+            model_value="p/fixed#high",
+            mode="subagent",
+        )
+        lines = agents.render_agent_screen(fixed, agents.Config())
+        self.assertEqual(
+            lines,
+            [
+                "fixed — on",
+                "  mode     subagent",
+                "  model    p/fixed",
+                "  effort   high",
+                "",
+                "  1) change mode",
+                "  5) turn off everywhere",
+                "  6) disable in one repo",
+                "  0) back",
+            ],
+        )
+        text = "\n".join(lines)
+        for absent in ("change model", "change effort", "use the model picked"):
+            self.assertNotIn(absent, text)
+
+    def test_mode_picker_marks_current_and_ends_with_back(self):
+        agent = agents.Agent(name="vision", model_shape="placeholder", mode="all")
+        lines = agents.render_mode_picker(agent, agents.Config())
+        self.assertEqual(
+            lines,
+            [
+                "  1) main agent only    primary",
+                "  2) subagent only      subagent",
+                "  3) both               all   [current]",
+                "  0) back",
+            ],
+        )
+        current_primary = agents.render_mode_picker(
+            agent, agents.Config(modes={"vision": "primary"})
+        )
+        self.assertEqual(
+            current_primary,
+            [
+                "  1) main agent only    primary   [current]",
+                "  2) subagent only      subagent",
+                "  3) both               all",
+                "  0) back",
+            ],
+        )
+        no_mode = agents.render_mode_picker(
+            agents.Agent(name="plain", model_shape="none"), agents.Config()
+        )
+        self.assertNotIn("[current]", "\n".join(no_mode))
+        self.assertEqual(no_mode[-1], "  0) back")
 
     def test_filter_models_and_more_than_30_rule(self):
         catalog = agents.parse_catalog(fixture_payload())
@@ -2590,6 +3009,241 @@ class InteractiveLoopTests(unittest.TestCase):
         self.assertEqual(run_mock.call_count, 0)
         return rc, out.getvalue(), err.getvalue()
 
+    def read(self, *parts):
+        with open(os.path.join(*parts), "r", encoding="utf-8", newline="") as handle:
+            return handle.read()
+
+    def setup_agent(self, tmp, name, text):
+        write_file(os.path.join(tmp, "agents", name + ".md"), text)
+
+    def test_scripted_mode_change_rewrites_deployed_mode_line_and_warns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_agent(
+                tmp,
+                "craft",
+                "---\nmode: subagent\ndescription: craft\n"
+                "model: {{MODEL}}\n---\ncraft body\n",
+            )
+            self.setup_agent(tmp, "mind", "---\nmode: primary\n---\nmind body\n")
+            write_file(
+                os.path.join(tmp, "commands", "start.md"),
+                "---\nagent: mind\n---\nstart body\n",
+            )
+            write_file(os.path.join(tmp, "agents.example"), "# template\n")
+            write_file(
+                os.path.join(tmp, "agents.conf"),
+                "craft=opencode-go/deepseek-v4.1-flash#low\n",
+            )
+            config_dir = os.path.join(tmp, "config")
+            rc, out, err = self.run_ui(
+                tmp,
+                input_fn=self.scripted(["1", "1", "1", "0", "q"]),
+                config_dir=config_dir,
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertIn(
+                "Warning: craft is main-agent only: other agents can no longer spawn it.",
+                err.splitlines(),
+            )
+            self.assertEqual(
+                self.read(tmp, "agents.conf"),
+                "craft=opencode-go/deepseek-v4.1-flash#low\ncraft.mode=primary\n",
+            )
+            self.assertEqual(
+                self.read(config_dir, "agents", "craft.md"),
+                "---\nmode: primary\ndescription: craft\n"
+                "model: opencode-go/deepseek-v4.1-flash#low\n---\ncraft body\n",
+            )
+            self.assertIn("Applied.", out)
+            blocks = out.split("Applied.\n")
+            self.assertEqual(len(blocks), 2)
+            self.assertTrue(
+                blocks[1].startswith(
+                    "craft -> opencode-go/deepseek-v4.1-flash#low\n"
+                    "mind -> default\n"
+                    "start -> mind\n"
+                ),
+                blocks[1],
+            )
+            # The picker marked the current mode and ended with back.
+            self.assertIn("  3) both               all", out)
+            self.assertIn("  2) subagent only      subagent   [current]", out)
+            self.assertIn("  0) back", out)
+
+    def test_scripted_mind_subagent_warning_and_mode_change(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_agent(tmp, "mind", "---\nmode: primary\n---\nmind body\n")
+            write_file(os.path.join(tmp, "agents.example"), "# template\n")
+            write_file(os.path.join(tmp, "agents.conf"), "mind.mode=primary\n")
+            config_dir = os.path.join(tmp, "config")
+            rc, out, err = self.run_ui(
+                tmp,
+                input_fn=self.scripted(["1", "1", "2", "0", "q"]),
+                config_dir=config_dir,
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertIn(
+                "Warning: mind is subagent only. /start and /update switch the "
+                "session to mind; check that this still works in your opencode.",
+                err.splitlines(),
+            )
+            self.assertEqual(self.read(tmp, "agents.conf"), "mind.mode=subagent\n")
+            self.assertEqual(
+                self.read(config_dir, "agents", "mind.md"),
+                "---\nmode: subagent\n---\nmind body\n",
+            )
+            self.assertIn("Applied.", out)
+
+    def test_scripted_switch_on_removes_model_line_and_warns_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_agent(
+                tmp,
+                "vision",
+                "---\nmode: all\nmodel: {{MODEL}}  # needs: image\n"
+                "---\nvision body\n",
+            )
+            write_file(os.path.join(tmp, "agents.example"), "# template\n")
+            write_file(
+                os.path.join(tmp, "agents.conf"),
+                "vision=opencode-go/deepseek-v4.1-flash#low\n",
+            )
+            config_dir = os.path.join(tmp, "config")
+            rc, out, err = self.run_ui(
+                tmp,
+                input_fn=self.scripted(["1", "4", "0", "q"]),
+                config_dir=config_dir,
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertIn(
+                "Warning: vision needs image input; the model picked in opencode "
+                "is not checked.",
+                err.splitlines(),
+            )
+            self.assertEqual(
+                self.read(tmp, "agents.conf"),
+                "vision=opencode-go/deepseek-v4.1-flash#low\n"
+                "vision.use_selected_model=true\n",
+            )
+            self.assertEqual(
+                self.read(config_dir, "agents", "vision.md"),
+                "---\nmode: all\n---\nvision body\n",
+            )
+            self.assertIn("Applied.", out)
+            self.assertIn("vision -> default", out)
+            # The screen now shows the switch on and the selected-model text.
+            self.assertIn("  4) use the model picked in opencode: on", out)
+            self.assertIn("  model    uses the model picked in opencode", out)
+
+    def test_scripted_choosing_model_turns_switch_off_and_writes_false(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_agent(tmp, "mind", "---\nmode: all\n---\nmind body\n")
+            write_file(os.path.join(tmp, "agents.example"), "# template\n")
+            write_file(os.path.join(tmp, "agents.conf"), "# template\n")
+            config_dir = os.path.join(tmp, "config")
+            rc, out, err = self.run_ui(
+                tmp,
+                input_fn=self.scripted(
+                    ["1", "2", "deepseek-v4.1-flash", "2", "0", "q"]
+                ),
+                config_dir=config_dir,
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertIn(
+                "  model    uses the model picked in opencode", out
+            )
+            self.assertEqual(
+                self.read(tmp, "agents.conf"),
+                "# template\n"
+                "mind=opencode-go/deepseek-v4.1-flash\n"
+                "mind.use_selected_model=false\n",
+            )
+            self.assertEqual(
+                self.read(config_dir, "agents", "mind.md"),
+                "---\nmodel: opencode-go/deepseek-v4.1-flash\n"
+                "mode: all\n---\nmind body\n",
+            )
+            self.assertIn("Applied.", out)
+            self.assertIn("mind -> opencode-go/deepseek-v4.1-flash", out)
+            self.assertIn("  4) use the model picked in opencode: off", out)
+
+    def test_scripted_mode_picker_zero_and_enter_go_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_agent(
+                tmp,
+                "craft",
+                "---\nmode: subagent\nmodel: {{MODEL}}\n---\nbody\n",
+            )
+            write_file(os.path.join(tmp, "agents.example"), "# template\n")
+            write_file(
+                os.path.join(tmp, "agents.conf"),
+                "craft=opencode-go/deepseek-v4.1-flash#low\n",
+            )
+            rc, out, err = self.run_ui(
+                tmp, input_fn=self.scripted(["1", "1", "", "1", "0", "0", "q"])
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(err, "")
+            self.assertNotIn("Applied.", out)
+            self.assertEqual(
+                self.read(tmp, "agents.conf"),
+                "craft=opencode-go/deepseek-v4.1-flash#low\n",
+            )
+            self.assertEqual(out.count("  1) main agent only    primary"), 2)
+            self.assertEqual(out.count("  2) subagent only      subagent"), 2)
+            self.assertGreaterEqual(out.count("  0) back"), 2)
+
+    def test_scripted_effort_picker_message_when_no_model_in_use(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_agent(
+                tmp,
+                "craft",
+                "---\nmode: subagent\nmodel: {{MODEL}}\n---\nbody\n",
+            )
+            self.setup_agent(tmp, "mind", "---\nmode: primary\n---\nbody\n")
+            write_file(os.path.join(tmp, "agents.example"), "# template\n")
+            write_file(os.path.join(tmp, "agents.conf"), "# template\n")
+            rc, out, err = self.run_ui(
+                tmp,
+                input_fn=self.scripted(["1", "3", "0", "2", "3", "0", "q"]),
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(err, "")
+            message = (
+                'Turn off "use the model picked in opencode" and assign a model first.'
+            )
+            self.assertEqual(out.count(message), 2)
+            self.assertNotIn("Applied.", out)
+            self.assertEqual(
+                self.read(tmp, "agents.conf"), "# template\n"
+            )
+
+    def test_scripted_fixed_agent_has_no_model_effort_or_switch_option(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.setup_agent(
+                tmp,
+                "fixed",
+                "---\nmode: subagent\nmodel: p/fixed#high\n---\nfixed body\n",
+            )
+            write_file(os.path.join(tmp, "agents.example"), "# template\n")
+            rc, out, err = self.run_ui(
+                tmp, input_fn=self.scripted(["1", "2", "3", "4", "0", "q"])
+            )
+            self.assertEqual(rc, 0, err)
+            for absent in (
+                "change model",
+                "change effort",
+                "use the model picked in opencode",
+            ):
+                self.assertNotIn(absent, out)
+            self.assertIn("  model    p/fixed", out)
+            self.assertIn("  effort   high", out)
+            self.assertIn("  1) change mode", out)
+            self.assertIn("  5) turn off everywhere", out)
+            self.assertIn("  6) disable in one repo", out)
+            self.assertIn("  0) back", out)
+            self.assertEqual(out.count("Unknown choice."), 3)
+            self.assertNotIn("Applied.", out)
+
     def test_eof_at_first_prompt_exits_zero_without_traceback(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.setup_repo(tmp)
@@ -2625,7 +3279,7 @@ class InteractiveLoopTests(unittest.TestCase):
             rc, out, err = self.run_ui(
                 tmp,
                 input_fn=self.scripted(
-                    ["1", "5", "4", repo, "y", "0", "q"]
+                    ["1", "9", "6", repo, "y", "0", "q"]
                 ),
             )
             self.assertEqual(rc, 0, err)
@@ -2659,13 +3313,13 @@ class InteractiveLoopTests(unittest.TestCase):
 
             answers = [
                 "1",
-                "1",
+                "2",
                 "opencode-go/deepseek-v4.1-flash",
                 "2",
-                "2",
                 "3",
                 "3",
-                "3",
+                "5",
+                "5",
                 "0",
                 "q",
             ]

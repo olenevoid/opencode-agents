@@ -32,9 +32,12 @@ MANIFEST_NAME = ".opencode-agents.manifest"
 MANIFEST_PATH_RE = re.compile(r"^(agents|commands)/[^/\\]+\.md$")
 
 VALID_MODES = ("primary", "subagent", "all")
+PRIMARY_WARNING = (
+    "Warning: {} is main-agent only: other agents can no longer spawn it."
+)
 MIND_SUBAGENT_WARNING = (
-    "Warning: mind owns /start and /update. As a subagent-only agent it cannot "
-    "be selected, so those commands stop working; use primary or all."
+    "Warning: mind is subagent only. /start and /update switch the session to "
+    "mind; check that this still works in your opencode."
 )
 
 
@@ -424,8 +427,10 @@ def warn_invalid_settings(
 
 
 def warn_mode_setting(agent: Agent, mode: str, err) -> List[str]:
-    """Print the warning for choosing mind's mode subagent; return it."""
+    """Print the warning for choosing a primary agent or mind as subagent."""
     warnings = []
+    if mode == "primary":
+        warnings.append(PRIMARY_WARNING.format(agent.name))
     if agent.name == "mind" and mode == "subagent":
         warnings.append(MIND_SUBAGENT_WARNING)
     for warning in warnings:
@@ -699,6 +704,7 @@ def format_catalog(catalog: Catalog, query: Optional[str] = None) -> List[str]:
 
 def format_agent_row(agent: Agent, config: Config):
     state = "off" if agent.name in config.disabled else "on"
+    mode = effective_mode(agent, config) or "-"
     if agent.model_shape == "fixed":
         model_part, variant = split_model_spec(agent.model_value or "")
         if not model_part:
@@ -718,19 +724,26 @@ def format_agent_row(agent: Agent, config: Config):
         else:
             model = model_part
             effort = variant or "default"
-    return agent.name, state, model, effort
+    return agent.name, state, mode, model, effort
 
 
 def render_agent_rows(agents: List[Agent], config: Config) -> List[str]:
     rows = [format_agent_row(agent, config) for agent in agents]
     name_width = max([len(row[0]) for row in rows] + [4])
-    return [
-        "{}  {}  {}  effort: {}".format(
-            name.ljust(name_width), state.ljust(3), model, effort
+    mode_width = max([len(row[2]) for row in rows] + [4])
+    lines = []
+    for agent, (name, state, mode, model, effort) in zip(agents, rows):
+        line = "{}  {}  {}  {}  effort: {}".format(
+            name.ljust(name_width),
+            state.ljust(3),
+            mode.ljust(mode_width),
+            model,
+            effort,
         )
-        for name, state, model, effort in rows
-    ]
-
+        if agent.needs_image and not uses_selected_model(agent, config):
+            line += "  needs image"
+        lines.append(line)
+    return lines
 
 
 def _load_state(settings: Settings):
@@ -1039,9 +1052,7 @@ def cmd_list(settings: Settings, out=None, err=None) -> int:
     warn_invalid_assignments(
         agents_list, config, err, load_cache(settings.root), from_cache=True
     )
-    for agent, line in zip(agents_list, render_agent_rows(agents_list, config)):
-        if agent.needs_image and not uses_selected_model(agent, config):
-            line += "  needs image"
+    for line in render_agent_rows(agents_list, config):
         print(line, file=out)
     return 0
 
@@ -1063,9 +1074,9 @@ def cmd_set(
     if agent is None:
         print("Error: unknown agent '{}'.".format(agent_name), file=err)
         return 1
-    if agent.model_shape != "placeholder":
+    if agent.model_shape == "fixed":
         print(
-            "Error: agent '{}' is not assignable (its model line has no {{{{MODEL}}}}).".format(
+            "Error: agent '{}' has a fixed model; it is not assignable.".format(
                 agent_name
             ),
             file=err,
@@ -1131,11 +1142,98 @@ def cmd_set(
             )
 
     config.assignments[agent.name] = full + ("#" + variant if variant else "")
+    if uses_selected_model(agent, config):
+        config.use_selected_model[agent.name] = "false"
     save_config(conf_path, config, names)
     warn_invalid_settings(agents_list, config, err)
     warn_invalid_assignments(
         agents_list, config, err, catalog, from_cache=catalog.stale
     )
+    index = next(i for i, a in enumerate(agents_list) if a.name == agent_name)
+    print(render_agent_rows(agents_list, config)[index], file=out)
+    return 0
+
+
+def cmd_mode(
+    settings: Settings,
+    agent_name: str,
+    mode_value: str,
+    out=None,
+    err=None,
+) -> int:
+    out = sys.stdout if out is None else out
+    err = sys.stderr if err is None else err
+    agents_list, names, config, conf_path = _load_state(settings)
+    _notify_unknown_keys(config, err)
+
+    agent = next((a for a in agents_list if a.name == agent_name), None)
+    if agent is None:
+        print("Error: unknown agent '{}'.".format(agent_name), file=err)
+        return 1
+    if mode_value not in VALID_MODES:
+        print(
+            "Error: '{}' is not a mode; use primary, subagent or all.".format(
+                mode_value
+            ),
+            file=err,
+        )
+        return 1
+
+    config.modes[agent.name] = mode_value
+    save_config(conf_path, config, names)
+    warn_invalid_settings(agents_list, config, err)
+    warn_invalid_assignments(
+        agents_list, config, err, load_cache(settings.root), from_cache=True
+    )
+    warn_mode_setting(agent, mode_value, err)
+    index = next(i for i, a in enumerate(agents_list) if a.name == agent_name)
+    print(render_agent_rows(agents_list, config)[index], file=out)
+    return 0
+
+
+def cmd_use_selected(
+    settings: Settings,
+    agent_name: str,
+    value: str,
+    out=None,
+    err=None,
+) -> int:
+    out = sys.stdout if out is None else out
+    err = sys.stderr if err is None else err
+    agents_list, names, config, conf_path = _load_state(settings)
+    _notify_unknown_keys(config, err)
+
+    agent = next((a for a in agents_list if a.name == agent_name), None)
+    if agent is None:
+        print("Error: unknown agent '{}'.".format(agent_name), file=err)
+        return 1
+    if agent.model_shape == "fixed":
+        print(
+            "Error: agent '{}' has a fixed model; the switch does not apply.".format(
+                agent_name
+            ),
+            file=err,
+        )
+        return 1
+    normalized = (value or "").strip().lower()
+    if normalized in ("on", "true"):
+        new_value = "true"
+    elif normalized in ("off", "false"):
+        new_value = "false"
+    else:
+        print(
+            "Error: '{}' is not on, off, true or false.".format(value),
+            file=err,
+        )
+        return 1
+
+    config.use_selected_model[agent.name] = new_value
+    save_config(conf_path, config, names)
+    warn_invalid_settings(agents_list, config, err)
+    warn_invalid_assignments(
+        agents_list, config, err, load_cache(settings.root), from_cache=True
+    )
+    warn_switch_setting(agent, new_value == "true", err)
     index = next(i for i, a in enumerate(agents_list) if a.name == agent_name)
     print(render_agent_rows(agents_list, config)[index], file=out)
     return 0
@@ -1256,24 +1354,48 @@ def render_main_screen(
 
 
 def render_agent_screen(agent: Agent, config: Config) -> List[str]:
-    name, state, model, effort = format_agent_row(agent, config)
-    model_text = "(none)" if model == "(no model)" else model
-    effort_text = "–" if effort == "-" else effort
+    name, state, mode, model, effort = format_agent_row(agent, config)
     lines = [
         "{} — {}".format(name, state),
-        "  model    {}".format(model_text),
-        "  effort   {}".format(effort_text),
+        "  mode     {}".format(mode),
+        "  model    {}".format(model),
+        "  effort   {}".format(effort),
         "",
+        "  1) change mode",
     ]
-    if agent.model_shape == "placeholder":
-        lines.append("  1) change model")
-        lines.append("  2) change effort")
+    if agent.model_shape != "fixed":
+        lines.append("  2) change model")
+        lines.append("  3) change effort")
+        lines.append(
+            "  4) use the model picked in opencode: {}".format(
+                "on" if uses_selected_model(agent, config) else "off"
+            )
+        )
     lines.append(
-        "  3) {}".format(
+        "  5) {}".format(
             "turn on everywhere" if state == "off" else "turn off everywhere"
         )
     )
-    lines.append("  4) disable in one repo")
+    lines.append("  6) disable in one repo")
+    lines.append("  0) back")
+    return lines
+
+
+MODE_LABELS = (
+    ("primary", "main agent only"),
+    ("subagent", "subagent only"),
+    ("all", "both"),
+)
+
+
+def render_mode_picker(agent: Agent, config: Config) -> List[str]:
+    current = effective_mode(agent, config)
+    lines = []
+    for index, (value, label) in enumerate(MODE_LABELS, 1):
+        line = "  {}) {}  {}".format(index, label.ljust(17), value)
+        if value == current:
+            line += "   [current]"
+        lines.append(line)
     lines.append("  0) back")
     return lines
 
@@ -1466,9 +1588,10 @@ def _ui_change_model(settings, agent, config, catalog, fetcher, read, out, err):
         print("", file=out)
         for line in build_model_choices(ordered, current):
             print(line, file=out)
+        print("  0) back", file=out)
         print("", file=out)
         selection = read("Model number (Enter cancels): ").strip()
-        if not selection:
+        if selection in ("", "0"):
             return catalog
         if not selection.isdigit() or not (1 <= int(selection) <= len(ordered)):
             print("Unknown choice.", file=out)
@@ -1485,8 +1608,11 @@ def _ui_change_model(settings, agent, config, catalog, fetcher, read, out, err):
 def _ui_change_effort(settings, agent, config, catalog, fetcher, read, out, err):
     assignment = config.assignments.get(agent.name, "").strip()
     parsed = parse_model_spec(assignment)
-    if parsed is None:
-        print("Assign a model first.", file=out)
+    if uses_selected_model(agent, config) or parsed is None:
+        print(
+            'Turn off "use the model picked in opencode" and assign a model first.',
+            file=out,
+        )
         return catalog
     fresh = _load_catalog(fetcher, settings.root, err)
     if fresh is not None:
@@ -1510,9 +1636,10 @@ def _ui_change_effort(settings, agent, config, catalog, fetcher, read, out, err)
     print("", file=out)
     for line in effort_option_lines(options, current_variant):
         print(line, file=out)
+    print("  0) back", file=out)
     print("", file=out)
     selection = read("Effort number (Enter cancels): ").strip()
-    if not selection:
+    if selection in ("", "0"):
         return catalog
     if not selection.isdigit() or not (1 <= int(selection) <= len(options)):
         print("Unknown choice.", file=out)
@@ -1581,6 +1708,38 @@ def _ui_disable_in_repo(agent, read, out, err):
     print(hard_snippet(agent.name), file=out)
 
 
+def _ui_change_mode(settings, agent, config, read, out, err):
+    while True:
+        print("", file=out)
+        for line in render_mode_picker(agent, config):
+            print(line, file=out)
+        print("", file=out)
+        choice = read("Mode number (Enter cancels): ").strip()
+        if choice in ("", "0"):
+            return
+        if choice not in ("1", "2", "3"):
+            print("Unknown choice.", file=out)
+            continue
+        value = MODE_LABELS[int(choice) - 1][0]
+        rc = cmd_mode(settings, agent.name, value, out=io.StringIO(), err=err)
+        if rc != 0:
+            return
+        print("Applied.", file=out)
+        cmd_deploy(settings, out=out, err=err)
+        return
+
+
+def _ui_toggle_switch(settings, agent, config, out, err):
+    value = "false" if uses_selected_model(agent, config) else "true"
+    rc = cmd_use_selected(
+        settings, agent.name, value, out=io.StringIO(), err=err
+    )
+    if rc != 0:
+        return
+    print("Applied.", file=out)
+    cmd_deploy(settings, out=out, err=err)
+
+
 def _agent_menu(settings, agent_name, catalog, fetcher, read, out, err):
     while True:
         agents_list, _, config, _ = _load_state(settings)
@@ -1602,17 +1761,21 @@ def _agent_menu(settings, agent_name, catalog, fetcher, read, out, err):
         choice = read("> ").strip()
         if choice in ("", "0"):
             return catalog
-        if choice == "1" and agent.model_shape == "placeholder":
+        if choice == "1":
+            _ui_change_mode(settings, agent, config, read, out, err)
+        elif choice == "2" and agent.model_shape != "fixed":
             catalog = _ui_change_model(
                 settings, agent, config, catalog, fetcher, read, out, err
             )
-        elif choice == "2" and agent.model_shape == "placeholder":
+        elif choice == "3" and agent.model_shape != "fixed":
             catalog = _ui_change_effort(
                 settings, agent, config, catalog, fetcher, read, out, err
             )
-        elif choice == "3":
+        elif choice == "4" and agent.model_shape != "fixed":
+            _ui_toggle_switch(settings, agent, config, out, err)
+        elif choice == "5":
             _ui_toggle_everywhere(settings, agent, config, out, err)
-        elif choice == "4":
+        elif choice == "6":
             _ui_disable_in_repo(agent, read, out, err)
         else:
             print("Unknown choice.", file=out)
@@ -1677,7 +1840,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser = argparse.ArgumentParser(
         prog="agents.py",
-        description="Configure models and effort for this repo's OpenCode agents.",
+        description="Configure mode, model and effort for this repo's OpenCode agents.",
     )
     parser.add_argument(
         "--config-dir",
@@ -1690,13 +1853,29 @@ def build_parser() -> argparse.ArgumentParser:
         "models", parents=[common], help="show the live model catalog"
     )
     p_models.add_argument("filter", nargs="?", default=None, help="case-insensitive filter")
-    sub.add_parser("list", parents=[common], help="show agents with state, model and effort")
+    sub.add_parser(
+        "list",
+        parents=[common],
+        help="show agents with state, mode, model and effort",
+    )
 
     p_set = sub.add_parser(
         "set", parents=[common], help="assign a model and effort to an agent"
     )
     p_set.add_argument("agent", help="agent name")
     p_set.add_argument("model", help="provider/model[#variant]")
+    p_mode = sub.add_parser(
+        "mode", parents=[common], help="set an agent's mode"
+    )
+    p_mode.add_argument("agent", help="agent name")
+    p_mode.add_argument("mode", help="primary, subagent or all")
+    p_use = sub.add_parser(
+        "use-selected",
+        parents=[common],
+        help="use the model picked in opencode (on|off|true|false)",
+    )
+    p_use.add_argument("agent", help="agent name")
+    p_use.add_argument("value", help="on, off, true or false")
     p_enable = sub.add_parser("enable", parents=[common], help="enable an agent")
     p_enable.add_argument("agent", help="agent name")
     p_disable = sub.add_parser("disable", parents=[common], help="disable an agent")
@@ -1727,6 +1906,10 @@ def main(argv=None) -> int:
         return cmd_list(settings)
     if args.command == "set":
         return cmd_set(settings, args.agent, args.model)
+    if args.command == "mode":
+        return cmd_mode(settings, args.agent, args.mode)
+    if args.command == "use-selected":
+        return cmd_use_selected(settings, args.agent, args.value)
     if args.command == "enable":
         return cmd_enable(settings, args.agent)
     if args.command == "disable":

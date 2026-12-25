@@ -5,7 +5,7 @@ Read first: the "Design" section of this file, `docs/SPEC.md`, `docs/v2-facts.md
 Nothing in this phase writes to the live `~/.config/opencode/`. opencode behavior is checked in a scratch project under `.tmp/` with `opencode --standalone`. The user deploys at the end, by hand. Tests: `python3 -m unittest discover -s tests -t .`. Change `README.md` and `README.ru.md` together, in task 5.5.
 
 - [x] 5.1 Tool core: settings, validation, deploy, scratch facts
-- [ ] 5.2 Tool interface: commands, `list`, screens
+- [x] 5.2 Tool interface: commands, `list`, screens
 - [ ] 5.3 Prompts: `vision`, the language rule, `mind`
 - [ ] 5.4 `/start`: markers, peak hours, language; the new `/update`
 - [ ] 5.5 Docs: spec and both READMEs
@@ -61,7 +61,8 @@ disabled=
   - `Warning: <agent>.use_selected_model: '<value>' is not true or false; using the default.`
   - An assignment that is not in use, because the switch is on, is not checked and warns about nothing.
   - A key with an unknown agent name (`ghost.mode=...`) is an unknown key, as today.
-- **`mind` as subagent only:** setting `mind` to `subagent` saves, and prints: `Warning: mind owns /start and /update. As a subagent-only agent it cannot be selected, so those commands stop working; use primary or all.`
+- **Main agent only:** setting an agent to `primary` saves, and prints: `Warning: <agent> is main-agent only: other agents can no longer spawn it.` (`docs/v2-facts.md` item 13: a `primary` agent is refused as a subagent.)
+- **`mind` as subagent only:** setting `mind` to `subagent` saves, and prints: `Warning: mind is subagent only. /start and /update switch the session to mind; check that this still works in your opencode.` On v2.4.6 a `subagent` agent can still be run as the main agent (`docs/v2-facts.md` item 13), so the stronger warning first written here was wrong. The TUI agent picker was not checked.
 - **Image input:** turning the switch on for a `needs: image` agent saves, and prints: `Warning: <agent> needs image input; the model picked in opencode is not checked.`
 
 ### Deploy
