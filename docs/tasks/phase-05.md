@@ -6,7 +6,7 @@ Nothing in this phase writes to the live `~/.config/opencode/`. opencode behavio
 
 - [x] 5.1 Tool core: settings, validation, deploy, scratch facts
 - [x] 5.2 Tool interface: commands, `list`, screens
-- [ ] 5.3 Prompts: `vision`, the language rule, `mind`
+- [x] 5.3 Prompts: `vision`, the language rule, `mind`
 - [ ] 5.4 `/start`: markers, peak hours, language; the new `/update`
 - [ ] 5.5 Docs: spec and both READMEs
 

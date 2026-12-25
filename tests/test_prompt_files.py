@@ -103,7 +103,7 @@ class PromptFileContractTests(unittest.TestCase):
         expected = {
             "mind": "primary",
             "craft": "subagent",
-            "vision": "subagent",
+            "vision": "all",
             "doubt": "subagent",
         }
         for name, mode in expected.items():
@@ -111,16 +111,14 @@ class PromptFileContractTests(unittest.TestCase):
             self.assertEqual(frontmatter.get("mode"), mode, name)
 
     def test_default_deny_permissions(self):
-        for name in ("vision", "doubt"):
-            frontmatter, _ = parse_prompt(prompt_path(AGENTS_DIR, name))
-            permissions = frontmatter["permissions"]
-            self.assertTrue(permissions, name)
-            self.assertEqual(
-                permissions[0],
-                {"action": "*", "resource": "*", "effect": "deny"},
-                name,
-            )
-        for name in ("mind", "craft"):
+        frontmatter, _ = parse_prompt(prompt_path(AGENTS_DIR, "doubt"))
+        permissions = frontmatter["permissions"]
+        self.assertTrue(permissions)
+        self.assertEqual(
+            permissions[0],
+            {"action": "*", "resource": "*", "effect": "deny"},
+        )
+        for name in ("mind", "craft", "vision"):
             frontmatter, _ = parse_prompt(prompt_path(AGENTS_DIR, name))
             wildcard_denies = [
                 permission
@@ -130,6 +128,23 @@ class PromptFileContractTests(unittest.TestCase):
                 and permission.get("effect") == "deny"
             ]
             self.assertEqual(wildcard_denies, [], name)
+
+    def test_vision_permissions_equal_craft(self):
+        craft_frontmatter, _ = parse_prompt(prompt_path(AGENTS_DIR, "craft"))
+        vision_frontmatter, _ = parse_prompt(prompt_path(AGENTS_DIR, "vision"))
+        self.assertEqual(
+            vision_frontmatter["permissions"], craft_frontmatter["permissions"]
+        )
+
+    def test_language_rule_in_every_agent(self):
+        sentence = (
+            "Write in the language the project's `AGENTS.md` names under "
+            "`# Language`; English when it names none. If the user asks for "
+            "another language, use it and never switch mid-job."
+        )
+        for name in ("mind", "craft", "vision", "doubt"):
+            _, body = parse_prompt(prompt_path(AGENTS_DIR, name))
+            self.assertIn(sentence, body, name)
 
     def _assert_env_rules(self, action):
         for name in ("mind", "craft", "vision", "doubt"):
@@ -214,7 +229,7 @@ class PromptFileContractTests(unittest.TestCase):
     def test_prompt_body_line_targets(self):
         # Body lines are the lines after the closing fence, with leading and
         # trailing blank lines trimmed; blank lines between sections count.
-        targets = {"mind": 65, "craft": 25, "vision": 25, "doubt": 30}
+        targets = {"mind": 65, "craft": 25, "vision": 40, "doubt": 30}
         for name, target in targets.items():
             _, body = parse_prompt(prompt_path(AGENTS_DIR, name))
             lines = body.strip("\n").splitlines()
