@@ -341,7 +341,7 @@ Input: phase name, completed tasks, commit range, pointers to SPEC and PLAN. It 
 - **Damaged markers, nothing changed:** if only one of the two is present, or either appears more than once, `/update` changes nothing: it shows the marker lines it found with their line numbers and asks the user how to continue (for example: fix the markers by hand, or let it replace the whole `# Workflow` section with the marked block after a yes).
 - **No AGENTS.md, nothing changed:** no `AGENTS.md` in the project root. Say so, name `/start`, and stop. Create nothing.
 
-Writing follows the same rule as `/start`: write `AGENTS.md` yourself if your permissions allow; otherwise hand this one file write to one `craft` worker with the full content. Never report the file updated when it is not. Report the case that applied, by name, and the sections left untouched.
+Writing follows the same rule as `/start`: write `AGENTS.md` yourself if your permissions allow; otherwise hand this one file write to one `craft` worker — for the markers replaced case, only the block (the text between the markers), with the worker making the edit between the markers in the existing `AGENTS.md` using its own edit tool, so the whole file is not sent; in the other cases, the full content. Never report the file updated when it is not. Report the case that applied, by name, and the sections left untouched.
 
 ## 7. README
 

@@ -78,7 +78,7 @@ No code changes start without an explicit go: "implement", "go ahead", "do it", 
 - **Damaged markers, nothing changed** — if the markers are damaged, `/update` changes nothing. Each marker must appear exactly once. When only one of the two is present, or either appears more than once, it shows the marker lines it found with their line numbers and asks the user how to continue — for example, to fix the markers by hand, or to let it replace the whole `# Workflow` section with the marked block after a yes.
 - **No AGENTS.md, nothing changed** — with no `AGENTS.md` in the project root, it says so, names `/start` and creates nothing.
 
-If its permissions allow, it writes the file itself; otherwise it hands that one write to one `craft` worker with the full content. Comment markers in `AGENTS.md` give no warning in `opencode debug config`, and the model receives the text around them (OpenCode v2.4.6).
+If its permissions allow, it writes the file itself; otherwise it hands that one write to one `craft` worker. In the markers replaced case it sends the worker only the block between the markers, and the worker makes the edit between the markers in `AGENTS.md` itself; in the other cases it sends the full content. Comment markers in `AGENTS.md` give no warning in `opencode debug config`, and the model receives the text around them (OpenCode v2.4.6).
 
 ## The settings tool
 

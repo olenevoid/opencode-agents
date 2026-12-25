@@ -270,8 +270,9 @@ class PromptFileContractTests(unittest.TestCase):
         with open(prompt_path(COMMANDS_DIR, "update"), "r", encoding="utf-8") as handle:
             update_text = handle.read()
         for text in (start_text, update_text):
-            self.assertEqual(text.count(WORKFLOW_START), 1)
-            self.assertEqual(text.count(WORKFLOW_END), 1)
+            lines = [line.strip() for line in text.splitlines()]
+            self.assertEqual(lines.count(WORKFLOW_START), 1)
+            self.assertEqual(lines.count(WORKFLOW_END), 1)
         self.assertEqual(workflow_block(start_text), workflow_block(update_text))
         block = workflow_block(start_text)
         self.assertIn("Discuss first.", block)
@@ -311,6 +312,29 @@ class PromptFileContractTests(unittest.TestCase):
             self.assertIn("# " + section, body)
         self.assertIn(
             "Tell the worker the user ran `/update` and asked for this one write to `AGENTS.md`",
+            body,
+        )
+        self.assertIn(
+            "For the markers replaced case, send only the current block (the text between the markers)",
+            body,
+        )
+        self.assertIn(
+            "replace only the text between the two markers of the existing `AGENTS.md`",
+            body,
+        )
+        self.assertIn("making the edit itself with its edit tool", body)
+        self.assertIn("do not compose or send the whole file", body)
+        self.assertIn(
+            "the two marker lines `<!-- opencode-agents:workflow:start -->` and "
+            "`<!-- opencode-agents:workflow:end -->`",
+            body,
+        )
+        self.assertIn("the marker lines stay once", body)
+        self.assertIn("everything outside them must stay byte for byte", body)
+        self.assertIn("it must report exactly what it changed", body)
+        self.assertIn(
+            "For the other two cases (old section replaced after a yes, section appended), "
+            "send the full content of the file",
             body,
         )
         self.assertIn("it is not project code", body)
@@ -386,6 +410,30 @@ class PromptFileContractTests(unittest.TestCase):
                 self.assertIn(needle, text, (path, name))
                 positions.append(text.index(needle))
             self.assertEqual(positions, sorted(positions), path)
+
+    def test_update_marker_handoff_in_spec_and_readmes(self):
+        expected = {
+            SPEC_PATH: (
+                "only the block (the text between the markers)",
+                "edit between the markers",
+                "the whole file is not sent",
+            ),
+            os.path.join(REPO_ROOT, "README.md"): (
+                "only the block between the markers",
+                "worker makes the edit between the markers",
+                "the full content",
+            ),
+            os.path.join(REPO_ROOT, "README.ru.md"): (
+                "только блок между маркерами",
+                "сам заменяет текст между маркерами",
+                "полное содержимое",
+            ),
+        }
+        for path, phrases in expected.items():
+            with open(path, "r", encoding="utf-8") as handle:
+                text = handle.read()
+            for phrase in phrases:
+                self.assertIn(phrase, text, (path, phrase))
 
     def test_prompt_body_line_targets(self):
         # Body lines are the lines after the closing fence, with leading and
