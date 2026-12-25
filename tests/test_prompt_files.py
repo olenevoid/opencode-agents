@@ -480,7 +480,7 @@ class PromptFileContractTests(unittest.TestCase):
         phrases = [
             "is not a go",
             "Normal flow:",
-            "may skip the task file, never the go",
+            "may skip the phase file, never the go",
             "Not sure it was a go? It wasn't",
             "for that change only",
             "binds every subagent that can change files",
