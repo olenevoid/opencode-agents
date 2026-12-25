@@ -114,14 +114,14 @@ class PromptFileContractTests(unittest.TestCase):
             "mind": "primary",
             "craft": "subagent",
             "vision": "all",
-            "doubt": "subagent",
+            "insight": "all",
         }
         for name, mode in expected.items():
             frontmatter, _ = parse_prompt(prompt_path(AGENTS_DIR, name))
             self.assertEqual(frontmatter.get("mode"), mode, name)
 
     def test_default_deny_permissions(self):
-        frontmatter, _ = parse_prompt(prompt_path(AGENTS_DIR, "doubt"))
+        frontmatter, _ = parse_prompt(prompt_path(AGENTS_DIR, "insight"))
         permissions = frontmatter["permissions"]
         self.assertTrue(permissions)
         self.assertEqual(
@@ -152,12 +152,12 @@ class PromptFileContractTests(unittest.TestCase):
             "`# Language`; English when it names none. If the user asks for "
             "another language, use it and never switch mid-job."
         )
-        for name in ("mind", "craft", "vision", "doubt"):
+        for name in ("mind", "craft", "vision", "insight"):
             _, body = parse_prompt(prompt_path(AGENTS_DIR, name))
             self.assertIn(sentence, body, name)
 
     def _assert_env_rules(self, action):
-        for name in ("mind", "craft", "vision", "doubt"):
+        for name in ("mind", "craft", "vision", "insight"):
             frontmatter, _ = parse_prompt(prompt_path(AGENTS_DIR, name))
             permissions = frontmatter["permissions"]
 
@@ -191,7 +191,7 @@ class PromptFileContractTests(unittest.TestCase):
         self._assert_env_rules("grep")
 
     def test_subagent_allowlist(self):
-        expected = {"craft", "doubt", "vision", "explore", "general"}
+        expected = {"craft", "insight", "vision", "explore", "general"}
         frontmatter, _ = parse_prompt(prompt_path(AGENTS_DIR, "mind"))
         allows = [
             permission["resource"]
@@ -202,7 +202,7 @@ class PromptFileContractTests(unittest.TestCase):
         self.assertEqual(len(allows), len(expected), allows)
         self.assertEqual(set(allows), expected)
 
-        for name in ("craft", "vision", "doubt"):
+        for name in ("craft", "vision", "insight"):
             frontmatter, _ = parse_prompt(prompt_path(AGENTS_DIR, name))
             allows = [
                 permission["resource"]
@@ -224,6 +224,16 @@ class PromptFileContractTests(unittest.TestCase):
                     with open(path, "r", encoding="utf-8") as handle:
                         text = handle.read()
                     self.assertNotIn("hands", text.lower(), path)
+
+    def test_no_file_mentions_retired_reviewer_name(self):
+        # Split so a search for the old name finds only agents' content.
+        old_name = "dou" + "bt"
+        for root, _, files in os.walk(AGENTS_DIR):
+            for name in sorted(files):
+                path = os.path.join(root, name)
+                with open(path, "r", encoding="utf-8") as handle:
+                    text = handle.read()
+                self.assertNotIn(old_name, text.lower(), path)
 
     def test_start_command(self):
         frontmatter, body = parse_prompt(prompt_path(COMMANDS_DIR, "start"))
@@ -438,7 +448,7 @@ class PromptFileContractTests(unittest.TestCase):
     def test_prompt_body_line_targets(self):
         # Body lines are the lines after the closing fence, with leading and
         # trailing blank lines trimmed; blank lines between sections count.
-        targets = {"mind": 65, "craft": 25, "vision": 40, "doubt": 30}
+        targets = {"mind": 65, "craft": 25, "vision": 40, "insight": 45}
         for name, target in targets.items():
             _, body = parse_prompt(prompt_path(AGENTS_DIR, name))
             lines = body.strip("\n").splitlines()

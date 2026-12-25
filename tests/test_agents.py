@@ -87,10 +87,10 @@ class ConfigTests(unittest.TestCase):
                 "# comment\n"
                 "craft=opencode-go/deepseek-v4.1-flash#low\n"
                 "vision=\n"
-                "disabled=mind,doubt\n"
+                "disabled=mind,insight\n"
                 "ghost=provider/model\n",
             )
-            names = ["craft", "vision", "doubt", "mind"]
+            names = ["craft", "vision", "insight", "mind"]
             config = agents.load_config(path, names)
 
             self.assertEqual(
@@ -98,11 +98,11 @@ class ConfigTests(unittest.TestCase):
                 {
                     "craft": "opencode-go/deepseek-v4.1-flash#low",
                     "vision": "",
-                    "doubt": "",
+                    "insight": "",
                     "mind": "",
                 },
             )
-            self.assertEqual(config.disabled, ["mind", "doubt"])
+            self.assertEqual(config.disabled, ["mind", "insight"])
             self.assertEqual(config.unknown_keys, ["ghost"])
 
             with open(path, "r", encoding="utf-8", newline="") as handle:
@@ -145,13 +145,13 @@ class ConfigTests(unittest.TestCase):
                 "disabled=mind\r\n"
             )
             write_file(path, original)
-            names = ["craft", "vision", "mind", "doubt"]
+            names = ["craft", "vision", "mind", "insight"]
             config = agents.load_config(path, names)
             self.assertEqual(config.unknown_keys, ["custom-key"])
 
             config.assignments["craft"] = "provider/new#high"
             config.assignments["vision"] = ""
-            config.assignments["doubt"] = "provider/z"
+            config.assignments["insight"] = "provider/z"
             config.disabled = []
             agents.save_config(path, config, names)
 
@@ -166,13 +166,13 @@ class ConfigTests(unittest.TestCase):
                 "custom-key=anything\r\n"
                 "user line with spaces\r\n"
                 "disabled=\r\n"
-                "doubt=provider/z\r\n"
+                "insight=provider/z\r\n"
             )
             self.assertEqual(saved, expected)
 
             reloaded = agents.load_config(path, names)
             self.assertEqual(reloaded.assignments["craft"], "provider/new#high")
-            self.assertEqual(reloaded.assignments["doubt"], "provider/z")
+            self.assertEqual(reloaded.assignments["insight"], "provider/z")
             self.assertEqual(reloaded.disabled, [])
             self.assertEqual(reloaded.unknown_keys, ["custom-key"])
 
@@ -180,7 +180,7 @@ class ConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "agents.conf")
             write_file(path, "# note\ncraft=provider/model#low\nvision=")
-            names = ["craft", "vision", "doubt"]
+            names = ["craft", "vision", "insight"]
             config = agents.load_config(path, names)
             self.assertEqual(config.disabled, [])
             config.assignments["craft"] = "provider/other"
@@ -340,13 +340,13 @@ class SettingsConfigTests(unittest.TestCase):
                 "mind.use_selected_model=true\r\n"
                 "\r\n",
             )
-            names = ["craft", "mind", "doubt"]
+            names = ["craft", "mind", "insight"]
             config = agents.load_config(path, names)
             self.assertEqual(config.modes["craft"], "primary")
             config.modes["craft"] = "all"
             config.use_selected_model["craft"] = "true"
-            config.modes["doubt"] = "subagent"
-            config.assignments["doubt"] = "provider/new#high"
+            config.modes["insight"] = "subagent"
+            config.assignments["insight"] = "provider/new#high"
             config.use_selected_model["mind"] = "false"
             agents.save_config(path, config, names)
 
@@ -361,17 +361,17 @@ class SettingsConfigTests(unittest.TestCase):
                 "mind.use_selected_model=false\r\n"
                 "\r\n"
                 "craft.use_selected_model=true\r\n"
-                "doubt=provider/new#high\r\n"
-                "doubt.mode=subagent\r\n",
+                "insight=provider/new#high\r\n"
+                "insight.mode=subagent\r\n",
             )
             reloaded = agents.load_config(path, names)
             self.assertEqual(reloaded.modes["craft"], "all")
-            self.assertEqual(reloaded.modes["doubt"], "subagent")
+            self.assertEqual(reloaded.modes["insight"], "subagent")
             self.assertEqual(reloaded.modes["mind"], "")
             self.assertEqual(reloaded.use_selected_model["craft"], "true")
             self.assertEqual(reloaded.use_selected_model["mind"], "false")
-            self.assertEqual(reloaded.use_selected_model["doubt"], "")
-            self.assertEqual(reloaded.assignments["doubt"], "provider/new#high")
+            self.assertEqual(reloaded.use_selected_model["insight"], "")
+            self.assertEqual(reloaded.assignments["insight"], "provider/new#high")
             self.assertEqual(reloaded.unknown_keys, [])
 
     def test_save_from_template_appends_new_keys_only_when_set(self):
@@ -379,10 +379,10 @@ class SettingsConfigTests(unittest.TestCase):
             template = os.path.join(tmp, "agents.example")
             path = os.path.join(tmp, "agents.conf")
             write_file(template, "# template\n")
-            config = agents.load_config(path, ["craft", "mind", "doubt"], template)
+            config = agents.load_config(path, ["craft", "mind", "insight"], template)
             config.modes["craft"] = "subagent"
             config.use_selected_model["mind"] = "true"
-            agents.save_config(path, config, ["craft", "mind", "doubt"])
+            agents.save_config(path, config, ["craft", "mind", "insight"])
             with open(path, "r", encoding="utf-8", newline="") as handle:
                 self.assertEqual(
                     handle.read(),
@@ -2262,9 +2262,9 @@ class CommandTests(unittest.TestCase):
         second = parser.parse_args(["disable", "vision", "--config-dir", "/y"])
         self.assertEqual(second.config_dir, "/y")
         self.assertEqual((second.command, second.agent), ("disable", "vision"))
-        third = parser.parse_args(["enable", "doubt"])
+        third = parser.parse_args(["enable", "insight"])
         self.assertEqual(third.command, "enable")
-        self.assertEqual(third.agent, "doubt")
+        self.assertEqual(third.agent, "insight")
         fourth = parser.parse_args(["mode", "craft", "all", "--config-dir", "/z"])
         self.assertEqual(fourth.config_dir, "/z")
         self.assertEqual(
@@ -2906,22 +2906,22 @@ class InteractiveHelperTests(unittest.TestCase):
         )
         self.assertTrue(updated.startswith(text))
         updated_no_newline = agents.add_disabled_to_agents_md(
-            "# Workflow\n\nNo trailing newline", "doubt"
+            "# Workflow\n\nNo trailing newline", "insight"
         )
         self.assertTrue(updated_no_newline.startswith("# Workflow\n\nNo trailing newline\n"))
-        self.assertIn("# Subagents\n\nDisabled: doubt\n", updated_no_newline)
+        self.assertIn("# Subagents\n\nDisabled: insight\n", updated_no_newline)
 
     def test_agents_md_existing_section_adds_to_disabled_line(self):
         text = (
             "# Workflow\n\nRules.\n\n"
-            "# Subagents\n\nDisabled: craft, doubt\n\n"
+            "# Subagents\n\nDisabled: craft, insight\n\n"
             "# Peak Hours\n\nWindow.\n"
         )
         updated = agents.add_disabled_to_agents_md(text, "vision")
         self.assertEqual(
             updated,
             "# Workflow\n\nRules.\n\n"
-            "# Subagents\n\nDisabled: craft, doubt, vision\n\n"
+            "# Subagents\n\nDisabled: craft, insight, vision\n\n"
             "# Peak Hours\n\nWindow.\n",
         )
 

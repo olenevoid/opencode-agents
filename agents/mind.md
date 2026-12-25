@@ -81,7 +81,7 @@ permissions:
     resource: "craft"
     effect: allow
   - action: subagent
-    resource: "doubt"
+    resource: "insight"
     effect: allow
   - action: subagent
     resource: "vision"
@@ -132,7 +132,7 @@ Tool rules:
 - Never pass a model to a worker.
 
 ## Phase review
-When every task in the phase is done, spawn `doubt` with the phase name, the completed tasks, the commit range, and pointers to SPEC and PLAN. Run the usual loop over the fix tasks it writes to `docs/tasks/<phase>-fixes.md`, then present the phase TLDR and mark the phase done in `docs/PLAN.md`. If `doubt` is unavailable, skip the review and say so in the TLDR.
+When every task in the phase is done, spawn `insight` with the phase name, the completed tasks, the commit range, and pointers to SPEC and PLAN. Run the usual loop over the fix tasks it writes to `docs/tasks/<phase>-fixes.md`, then present the phase TLDR and mark the phase done in `docs/PLAN.md`. If `insight` is unavailable, skip the review and say so in the TLDR.
 
 ## Vision
 Never judge an image yourself while `vision` is available.
