@@ -513,6 +513,36 @@ class PromptFileContractTests(unittest.TestCase):
         consults = mind_body.split("## Consults", 1)[1].split("## Vision", 1)[0]
         self.assertIn("Use paths relative to the project root.", consults)
 
+    def test_insight_handoff_line(self):
+        _, body = parse_prompt(prompt_path(AGENTS_DIR, "insight"))
+        self.assertIn(
+            "Phase file: `docs/phases/<name>.md`. Next: `/new`, switch to "
+            "`mind`, say go and name the file.",
+            body,
+        )
+
+    def test_insight_review_writes_only_the_fixes_file(self):
+        _, body = parse_prompt(prompt_path(AGENTS_DIR, "insight"))
+        self.assertIn("the fixes file is the only file you write", body)
+
+    def test_insight_direct_question_answers_as_a_consult_and_writes_nothing(self):
+        _, body = parse_prompt(prompt_path(AGENTS_DIR, "insight"))
+        self.assertIn("Direct question", body)
+        self.assertIn("answer as a consult and write nothing", body)
+
+    def test_mind_consults_insight_only_on_direct_ask_and_applies_same_turn(self):
+        _, body = parse_prompt(prompt_path(AGENTS_DIR, "mind"))
+        self.assertIn("Consult `insight` only when the user directly asks", body)
+        self.assertIn("in the same turn", body)
+
+    def test_mind_falls_back_to_docs_tasks(self):
+        _, body = parse_prompt(prompt_path(AGENTS_DIR, "mind"))
+        self.assertIn(
+            "`docs/phases/`, or under `docs/tasks/` in projects that have "
+            "not migrated",
+            body,
+        )
+
     def test_mind_gate_has_every_spec_bullet(self):
         _, mind_body = parse_prompt(prompt_path(AGENTS_DIR, "mind"))
         bullets = spec_gate_bullets()

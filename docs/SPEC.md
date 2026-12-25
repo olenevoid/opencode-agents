@@ -205,10 +205,10 @@ Main screen, one row per agent:
 ```
 OpenCode agents — agent settings
 
-  1) craft     on   subagent  provider/model  effort: default
-  2) insight   on   all       (no model)  effort: -
-  3) mind      on   primary   uses the model picked in opencode  effort: -
-  4) vision    on   all       (no model)  effort: -  needs image
+  1) craft    on   subagent  provider/model  effort: default
+  2) insight  on   all       (no model)  effort: -
+  3) mind     on   primary   uses the model picked in opencode  effort: -
+  4) vision   on   all       (no model)  effort: -  needs image
 
   r) refresh models   46 models · 3 providers · fetched just now
   q) quit

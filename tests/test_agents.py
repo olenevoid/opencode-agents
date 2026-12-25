@@ -3799,6 +3799,32 @@ class InteractiveLoopTests(unittest.TestCase):
             self.assertNotIn("opencode reload", out)
 
 
+class SampleScreenDocsTests(unittest.TestCase):
+    def test_rendered_rows_and_main_screen_match_readmes_and_spec(self):
+        agents_list = agents.discover_agents(os.path.join(REPO_ROOT, "agents"))
+        config = agents.Config(assignments={"craft": "provider/model"})
+        rows = agents.render_agent_rows(agents_list, config)
+        self.assertEqual(len(rows), 4)
+        vision_row = next(row for row in rows if row.startswith("vision "))
+        self.assertTrue(vision_row.startswith("vision   on"))
+        catalog = agents.parse_catalog(fixture_payload())
+        catalog.fetched_at = 1000.0
+        main_screen = "\n".join(
+            agents.render_main_screen(agents_list, config, catalog, now=1000.0)
+        )
+        list_block = "\n".join(rows)
+        for name in ("README.md", "README.ru.md"):
+            path = os.path.join(REPO_ROOT, name)
+            with open(path, "r", encoding="utf-8") as handle:
+                text = handle.read()
+            self.assertIn(list_block, text, path)
+            self.assertIn(main_screen, text, path)
+        spec_path = os.path.join(REPO_ROOT, "docs", "SPEC.md")
+        with open(spec_path, "r", encoding="utf-8") as handle:
+            spec = handle.read()
+        self.assertIn(main_screen, spec, spec_path)
+
+
 class InstallerTests(unittest.TestCase):
     def run_launcher_functions(self, home, path_entries):
         env = dict(os.environ, HOME=home)
