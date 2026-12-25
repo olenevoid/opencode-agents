@@ -9,7 +9,7 @@ Status: phases 1 to 5 are implemented and reviewed. Nothing is pushed. The user 
 | 3. Agents, prompts, `/start` | 6 | `docs/tasks/phase-03.md` | [x] |
 | 4. READMEs | 1 | `docs/tasks/phase-04.md` | [x] |
 | 5. `vision` as a worker, mode and model settings, `/update`, language | 5 (+ 11 fixes) | `docs/tasks/phase-05.md`, `docs/tasks/phase-05-fixes.md` | [x] |
-| 6. `insight` rebrand, phase files, consults, root edit rights | 6 | `docs/tasks/phase-06.md` | [ ] |
+| 6. `insight` rebrand, phase files, consults, root edit rights | 6 | `docs/tasks/phase-06.md` | [x] |
 
 Spec: `docs/SPEC.md`. Verified facts: `docs/v2-facts.md`.
 

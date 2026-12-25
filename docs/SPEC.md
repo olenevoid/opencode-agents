@@ -8,8 +8,8 @@ Bring the repo up to OpenCode V2 and make it safe to publish:
 
 - Agent files in native V2 syntax (the current ones use deprecated V1 frontmatter).
 - One settings tool for every custom agent in this repo: mode, model, effort, on/off, and whether it uses the model picked in opencode.
-- All four agents named after faculties of one person: `mind`, `craft`, `vision`, `doubt`. `hands` becomes `craft`.
-- `vision` as a visual worker (look and make jobs) and `doubt` for phase reviews.
+- All five agents named after faculties of one person: `mind`, `craft`, `vision`, `insight`. `hands` became `craft`, `doubt` became `insight`.
+- `vision` as a visual worker (look and make jobs) and `insight` for planning, phase reviews and consults.
 - Disabling per repo and globally.
 - Lean prompts, and a strict "no code without an explicit go" rule.
 - `/update` refreshes the `# Workflow` block of an existing `AGENTS.md`; `/start` marks that block and asks the peak-hours, subagent and language questions once.
@@ -25,8 +25,8 @@ The facts from phase 1 are recorded in `docs/v2-facts.md` (OpenCode v2.2.0); ite
 | D1 | Migrate to V2 first, before anything else. | V1 frontmatter is deprecated, `temperature` is already ignored, and a file that mixes both formats has its V1 keys dropped. |
 | D2 | Effort is opencode's "variant": `provider/model#variant`, defined per model. Effort menus are built from the chosen model, and "provider default" is always offered. | Variants differ per model: the live catalog on this machine has 15 different variant sets across 46 models, and nine models have none. An unknown variant is an error. |
 | D3 | The model list comes from the running opencode (`opencode api GET /api/model`), not from the cached catalog file. | The live list is what the user's setup enables: 46 models across 3 providers here. The raw cache holds 9,139 models across 236 providers, and the old script's hand-filtered list had 114 entries, much of it unavailable. `opencode models` prints ids only: no variants, no JSON. |
-| D4 | The agent set is `mind`, `craft`, `vision`, `doubt`. `hands` is renamed to `craft`. | mind plans, craft builds, vision sees and makes, doubt questions. A critic, an apprentice or any other person breaks the set: these are faculties of the same worker. |
-| D5 | `doubt` replaces "a fresh `mind`" as the phase reviewer. `mind` is primary by default. | The reviewer gets its own model and effort in the UI and a lean prompt, and its permissions enforce "never fixes, never delegates". On v2.2.0 the depth limit is already 1, so this is a role decision, not a recursion fix. |
+| D4 | The agent set is `mind`, `craft`, `vision`, `insight`. `hands` was renamed to `craft`, `doubt` to `insight`. | mind orchestrates, craft builds, vision sees and makes, insight thinks. Faculties of the same worker. |
+| D5 | `insight` (born as `doubt`) replaces "a fresh `mind`" as the phase reviewer. `mind` is primary by default. | The reviewer gets its own model and effort in the UI and a lean prompt, and its permissions enforce "never fixes, never delegates". On v2.2.0 the depth limit is already 1, so this is a role decision, not a recursion fix. |
 | D6 | `general` stays on `mind`'s allowlist. | User's call. It can edit files, so the gate names it. It cannot spawn: built-in `general` has `subagent` denied on v2.2.0. |
 | D7 | Disabling has two scopes: global (tool toggle, the agent is not deployed) and per repo (a line in that repo's `AGENTS.md`). | An `AGENTS.md` line is an instruction, so it is soft. The tool toggle is hard. A hard per-repo switch also works, verified in phase 1: `agents.<id>.disabled: true` in a project's `.opencode/opencode.jsonc` removes a globally deployed agent there. |
 | D8 | Every agent can be turned off, including `mind`. A command with `agent: X` in its frontmatter deploys only while `X` is deployed. | Consistent UI. With `mind` off, the user runs `build` and `plan`. |
@@ -43,6 +43,12 @@ The facts from phase 1 are recorded in `docs/v2-facts.md` (OpenCode v2.2.0); ite
 | D19 | The reply language is a `# Language` section in the project's `AGENTS.md`. `/start` asks for it once. Agents write English when the section is missing. | Per project, and the built-in `build` and `plan` follow it there too. It is not a tool setting: `AGENTS.md` is where a project's rules live. |
 | D20 | `/update` brings the `# Workflow` block of an existing `AGENTS.md` up to date and touches nothing else. `/start` keeps its steps and writes markers around that block. | `/start` scaffolds a whole project. Refreshing one file should not. |
 | D21 | `/start` explains peak hours in plain words when it asks. | The user found the current wording unclear. |
+| D22 | `doubt` becomes `insight`: the strong model, high or max effort, `mode: all`, three jobs — plan with the user, review a finished phase, consult when the user directly asks. It writes only `docs/**`, never edits code, never spawns workers. On a go it hands off: `/new`, switch to `mind`, say go, name the phase file. A wrong or stale SPEC is a review finding. | One smart agent for the rare, important, token-light thinking: planning, reviewing, hard questions. It must not run the loop (stalls and quota), so it gets no workers. |
+| D23 | `mind` consults `insight` only when the user directly asks (or accepts its one-line offer). The brief travels in the spawn prompt: the question, what it blocks, pointers, decided items, what `mind` could not verify. The answer comes back in the report, and `mind` applies its consequences to SPEC, PLAN or the phase file in the same turn. | No `docs/consults/`: too many docs. A consult is a conversation; the decisions land in the files that already exist. No automatic triggers: a cheap model is a poor judge of its own depth. |
+| D24 | **Phase files.** The file is the phase file (`docs/phases/phase-NN.md`, `phase-NN-fixes.md`); a task is one checkbox in it. `/start` scaffolds `docs/phases/`. `/update` offers the migration to existing projects, **default no**: on yes it copies `docs/tasks/` files to the same paths in `docs/phases/` (never overwrite, never delete, report the cleanup command); on no the project stays on `docs/tasks/`, which the deployed `mind` still reads via a fallback line. Handoffs name the phase file and the task id. | Team projects have existing task structures: migration is opt-in, copy-only, and both locations keep working. |
+| D25 | `mind` may edit two root files as exact literals next to `edit docs/** allow`: `AGENTS.md` and `.gitignore`, first `edit * deny`. It writes them only for `/start`, `/update` or an explicit request, and shows the diff after. The `craft` handoff for scaffolding is removed. | The user: "mind keeps its permissions and can edit at least md files in the root" — it owns `/start` and `/update`. Literals, not `*.md`: `*` crosses `/`, so `*.md` would let `mind` edit its own rules in `.opencode/agents/`. |
+| D26 | Prompts state what to do, what to avoid, and the default flow. No roleplay, no restated permissions. Load-bearing text that survives: the gate phrases (test-pinned), severity names, the fixes path and checkbox format, the honesty rule, the self-contained worker prompt, the `Disabled:` rule. | The user: "modern models do not need this roleplaying". |
+| D27 | The READMEs describe the preferred flow end to end and give per-agent model guidance in the user's words, with the author's setup (December 2026, model names) as a dated example under the author's own name, and the disclaimer: "don't use smart models on opencode go, they will annihilate your limits". | The user asked for the flow and the guidance in the README; the example is theirs to publish. |
 
 ## 3. Agents
 
@@ -51,7 +57,7 @@ The facts from phase 1 are recorded in `docs/v2-facts.md` (OpenCode v2.2.0); ite
 | `mind` | primary | the model picked in opencode by default | the user | `docs/**` only |
 | `craft` | subagent | assigned | `mind`, and built-in agents on request | the whole repo; commits, never pushes |
 | `vision` | all | assigned, must accept image input | `mind` | the whole repo in make jobs |
-| `doubt` | subagent | assigned | `mind` | `docs/**` only |
+| `insight` | all | assigned | the user and `mind` | `docs/**` only |
 
 The `Mode` column is the default in each file; `<agent>.mode` in `agents.conf` overrides it for every agent (D17). On OpenCode v2.4.6 a `subagent` agent can still be run as the main agent, while a `primary` agent is refused as a subagent (`docs/v2-facts.md` item 13).
 
@@ -60,9 +66,9 @@ Rules for all four files:
 - Native V2 frontmatter only: `description`, `mode`, `model`, `permissions` as an ordered list. No `temperature`.
 - `external_directory` is denied for all four. V2 allows it by default.
 - `question` is denied for all four. V2 has the tool. Agents ask in plain text or not at all.
-- `craft`, `vision` and `doubt` deny `subagent`.
+- `craft` denies `subagent`. `vision` and `insight` have `mode: all` and no `subagent` allow.
 - `read` and `grep` on `*.env` and `*.env.*` are denied on every agent; `*.env.example` is still allowed.
-- Permission style per D15: default-deny for `doubt` only; `mind`, `craft` and `vision` keep default-allow with explicit denies. `vision`'s permissions equal `craft`'s.
+- Permission style per D15: default-deny for `insight` only; `mind`, `craft` and `vision` keep default-allow with explicit denies. `vision`'s permissions equal `craft`'s. Every agent denies `read` and `grep` on `*.env` and `*.env.*` after its `read`/`grep` allows; `*.env.example` stays allowed.
 - `mind`'s `subagent` allowlist holds this repo's subagents plus built-in `explore` and `general`.
 - Built-in agents (`build`, `plan`, `general`) are outside this repo's control. They can spawn any subagent if the user asks. Known and accepted.
 
@@ -95,7 +101,7 @@ Agent discovery: every `agents/*.md`, named by its file. Each file's frontmatter
 
 - The `mode:` line is the default mode. It may be missing.
 - The `model:` line has one of three shapes:
-  - `model: {{MODEL}}`, with or without `# needs: image`: the agent starts with an assigned model (`craft`, `doubt`, `vision`).
+  - `model: {{MODEL}}`, with or without `# needs: image`: the agent starts with an assigned model (`craft`, `insight`, `vision`).
   - No `model:` line: the agent starts on the model picked in opencode (`mind`).
   - A fixed `model: provider/model`: the tool leaves the line alone.
 - `# needs: image` on the `model:` line: the model must accept image input.
@@ -200,7 +206,7 @@ Main screen, one row per agent:
 OpenCode agents — agent settings
 
   1) craft   on   subagent  provider/model  effort: default
-  2) doubt   on   subagent  (no model)  effort: -
+  2) insight   on   all       (no model)  effort: -
   3) mind    on   primary   uses the model picked in opencode  effort: -
   4) vision  on   all       (no model)  effort: -  needs image
 
@@ -279,16 +285,16 @@ Rules for every agent prompt:
 | `mind` | 65 or fewer |
 | `craft` | 25 or fewer |
 | `vision` | 40 or fewer |
-| `doubt` | 30 or fewer |
+| `insight` | 45 or fewer |
 
 ### The gate
 
 In `mind`, and as one sentence in every `AGENTS.md` that `/start` writes:
 
 > Code changes start only when the user explicitly says to implement: "implement", "go ahead", "do it", "start the loop", "next task", "next phase".
-> - A question, an idea, a bug report, a review request, or a "can we / should we / how would we" is not a go. Answer in text. If it implies work, propose it (a plan or task files) and stop.
-> - Normal flow: discuss, write task files, wait, explicit go, run the loop.
-> - A small fix or small feature may skip the task file, never the go: say what you would change, ask, and stop.
+> - A question, an idea, a bug report, a review request, or a "can we / should we / how would we" is not a go. Answer in text. If it implies work, propose it (a plan or phase files) and stop.
+> - Normal flow: discuss, write phase files, wait, explicit go, run the loop.
+> - A small fix or small feature may skip the phase file, never the go: say what you would change, ask, and stop.
 > - Not sure it was a go? It wasn't.
 > - A "yes" or "go ahead" in reply to a change you just proposed is a go, for that change only.
 > - This binds every subagent that can change files (`craft`, `vision`, `general`), not only the loop.
@@ -298,12 +304,12 @@ In `mind`, and as one sentence in every `AGENTS.md` that `/start` writes:
 1. Role: planning and review brain. All code work goes through workers. It writes only `docs/`.
 2. The gate.
 3. The dev loop as today, plus: one worker at a time, never in the background; never resume an implementer's session for a review; never pass a model to a worker.
-4. Phase review: spawn `doubt`. If `doubt` is unavailable, skip the review and say so in the TLDR.
+4. Phase review: spawn `insight`. If `insight` is unavailable, skip the review and say so in the TLDR.
 5. Vision: never judge an image when `vision` is available. For UI, layout and 3D work, add "screenshots in `.tmp/`" to the task's criteria and send them to `vision` before checking the task off. Its findings become tasks. A look job states the image paths, the question, and what "correct" means. Visual generation (images, renders, ComfyUI, Blender) goes to `vision` as one worker job, not as a task of the `craft` loop, under the same gate; a make job states what to make, the output paths, and how the result is checked.
 6. Subagents: only what the `subagent` tool lists, minus `Disabled` in `AGENTS.md`.
 7. Questions and output.
 
-Moved out of `mind`: peak hours and the docs structure (both into `AGENTS.md`), specialist mode (now `doubt`). `mind` loses its test commands; `craft` and `doubt` run tests.
+Moved out of `mind`: peak hours and the docs structure (both into `AGENTS.md`), specialist mode (now `insight`). `mind` loses its test commands; `craft` and `insight` run tests.
 
 ### `vision`
 
@@ -313,13 +319,19 @@ A visual worker with two job types:
 - **Make:** produce what the job asks for — an image, a render, a ComfyUI workflow, a Blender scene — with what the machine has: ComfyUI's API, Blender's Python, or a script. Scripts and outputs go under `.tmp/` at the project root unless the job names a path. Look at every image it made before reporting it done, and report what it sees, not what it intended. Never commit on its own; talking to the user, commit only if asked. Spawned by another agent, ask nothing and state what the job or the machine is missing; talking to the user, it may ask in plain text.
 - The report: what it did, the path of every file it made, what it saw in them, and what is missing.
 
-### `doubt`
+### `insight`
 
-Input: phase name, completed tasks, commit range, pointers to SPEC and PLAN. It reads the diffs and the code, runs the tests, and judges spec compliance, correctness and edge cases, quality, safety, and test adequacy. It writes `docs/tasks/<phase>-fixes.md` with unchecked tasks (problem, files, expected outcome), or reports "no fixes needed" and writes nothing. Findings are reported by severity with file and line references.
+The strong model of the set, with three jobs told apart by how it is launched. It writes only `docs/**`, never changes code, and never spawns workers. English by default, another language when asked; it states what it could not verify instead of guessing, and asks no questions.
+
+- **Plan** (the user talks to it, no phase named): ask, propose, settle. Each decision lands in `docs/SPEC.md`, `docs/PLAN.md` or the phase file as it is agreed, with a one-line why. It never implements: a small fix becomes a one-task phase file. When the phase file is ready it ends with the handoff: "Phase file: `docs/phases/<name>.md`. Next: `/new`, switch to `mind`, say go and name the file."
+- **Review** (spawned by `mind` with a phase, tasks and a commit range): input is the phase name, the completed tasks, the commit range, and pointers to SPEC and PLAN. It reads the diffs and the code, runs the tests, and judges spec compliance, correctness and edge cases, quality, safety, and test adequacy. A wrong or stale SPEC is a finding of its own. It writes `docs/phases/<phase>-fixes.md` with unchecked tasks (problem, files, expected outcome), or reports "no fixes needed" and writes nothing. The fixes file is the only file a review writes.
+- **Consult** (spawned by `mind` with a question, on the user's direct ask): the spawn prompt holds the brief — the question in one sentence, what it blocks, pointers (files, task ids, SPEC sections), what is already decided, what `mind` could not verify. It answers first in the report: verdict, reasons, what to change (file and line), what it could not verify. It asks nothing and writes nothing; `mind` applies the consequences to the files.
 
 ## 6. `/start` and the AGENTS.md template
 
-`/start` scaffolds a project: `docs/` with `docs/tasks/`, `docs/SPEC.md`, `docs/PLAN.md`, `AGENTS.md`, `.tmp/` and a `.gitignore` entry. It never overwrites existing files; it adds a missing section without rewriting the rest. An existing `AGENTS.md` keeps its sections.
+`/start` scaffolds a project: `docs/` with `docs/phases/`, `docs/SPEC.md`, `docs/PLAN.md`, `AGENTS.md`, `.gitignore` (with a `.tmp/` entry) and `.tmp/`. `mind` writes `AGENTS.md` and `.gitignore` itself (D25); the `craft` handoff for scaffolding is removed. It never overwrites existing files; it adds a missing section without rewriting the rest. An existing `AGENTS.md` keeps its sections.
+
+`/update` offers the migration to existing projects, default no: on an explicit yes it copies every file from `docs/tasks/` to the same relative path in `docs/phases/` (never overwriting, never deleting, reporting the cleanup command `git rm -r -q docs/tasks && git commit -m "chore: move task files to docs/phases"`) and switches the `# Workflow` wording to `docs/phases/` and `insight`; on no it changes nothing. The deployed `mind` reads the current phase file under `docs/phases/`, or under `docs/tasks/` in projects that have not migrated.
 
 - `# Workflow` is wrapped in markers, from `<!-- opencode-agents:workflow:start -->` to `<!-- opencode-agents:workflow:end -->`. The block opens with the gate sentence, so it binds every primary agent: `build`, `plan` and `mind`. It then says how implementation runs when `mind` is available, says that visual generation (images, renders, ComfyUI, Blender) goes to `vision` as a single job under the same gate, and describes the docs structure (SPEC, PLAN, `tasks/`). No `docs/reviews/`. Comment markers give no warning in `opencode debug config`, and the model receives the text around them (`docs/v2-facts.md` item 15).
 - **Peak hours.** `/start` asks in plain text whether to pause dev-loop tasks during peak hours, the hours when the LLM provider charges more, or applies tighter limits. It explains in plain words: peak hours are a window, in local time, when the LLM provider charges more, or applies tighter limits. With a window set, `mind` checks the clock before each task of the dev loop and starts no task inside the window: it stops cleanly, says how many tasks are done and left, and resumes after the window. Talking, planning and a single ad-hoc job are not paused. If yes, `/start` asks for the window (e.g. `18:00-22:00`) and adds `# Peak Hours` with the window, directly followed by the line `"Why: the LLM provider charges more inside this window."`, then the procedure (before each task in the loop, run `date`; inside the window, stop cleanly and report "Paused for peak hours: X done, Y to go, resuming after HH:MM"), and the midnight case: a window that crosses midnight (e.g. `23:00-02:00`) has two parts, from its start to midnight and from midnight to its end, and a time inside either part is inside the window. If no, nothing is added and the loop runs without time limits.
@@ -341,14 +353,14 @@ Input: phase name, completed tasks, commit range, pointers to SPEC and PLAN. It 
 - **Damaged markers, nothing changed:** if only one of the two is present, or either appears more than once, `/update` changes nothing: it shows the marker lines it found with their line numbers and asks the user how to continue (for example: fix the markers by hand, or let it replace the whole `# Workflow` section with the marked block after a yes).
 - **No AGENTS.md, nothing changed:** no `AGENTS.md` in the project root. Say so, name `/start`, and stop. Create nothing.
 
-Writing follows the same rule as `/start`: write `AGENTS.md` yourself if your permissions allow; otherwise hand this one file write to one `craft` worker — for the markers replaced case, only the block (the text between the markers), with the worker making the edit between the markers in the existing `AGENTS.md` using its own edit tool, so the whole file is not sent; in the other cases, the full content. Never report the file updated when it is not. Report the case that applied, by name, and the sections left untouched.
+Writing follows D25: `mind` writes `AGENTS.md` itself and shows the `git diff` afterwards. For the markers-replaced case, only the block (the text between the markers) is rewritten, so the whole file is not sent. Never report the file updated when it is not. Report the case that applied, by name, and the sections left untouched.
 
 ## 7. README
 
-- Title: "OpenCode agents", with one line for the whole set: mind plans, craft builds, vision sees and makes, doubt questions.
+- Title: "OpenCode agents", with one line for the whole set: mind orchestrates, craft builds, vision sees and makes, insight thinks.
 - `README.md` is English and the default. `README.ru.md` is Russian. Each opens with a link to the other.
 - Same sections in the same order. Written last, from the real output of the tool.
-- Sections: the idea (one line per agent, with known limits), quick start, the loop and the gate, `/start` and `/update`, the settings tool, disabling, adding your own agent, upgrading from `set-models.sh`, files, the legacy branch.
+- Sections: the idea (one line per agent, with known limits), quick start, the preferred flow, per-agent model guidance (the author's dated setup as the example, per D27), the loop and the gate, `/start` and `/update`, the settings tool, disabling, adding your own agent, upgrading from `set-models.sh`, files, the legacy branch.
 - No README and not `agents.example` names a provider or model; samples use `provider/model`.
 - The upgrade note: the old worker was called `hands`. Delete `~/.config/opencode/agents/hands.md` once, because the new tool never removes a file it did not deploy.
 - Replaces "restart opencode after any change" with the reload step verified on v2.2.0: a running background service applies changed agent files after `opencode reload`, which the tool runs after each deploy. Standalone sessions read fresh. No restart is needed.
